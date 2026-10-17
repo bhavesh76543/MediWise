@@ -1,0 +1,154 @@
+MediWise Feature Roadmap
+========================
+
+This file lists features inspired by pharmacy ERP systems like Marg ERP.
+We will not build everything at once. The goal is to first complete the core
+pharmacy ERP workflow, then add advanced features step by step.
+
+
+1. Pharmacy / Retail Billing
+----------------------------
+- Fast billing
+- Barcode billing
+- Medicine search by name
+- Medicine search by barcode
+- Medicine search by salt/composition
+- Medicine search by brand
+- Medicine search by category
+- Multi-customer billing
+- Multiple payment modes
+- Invoice sharing by WhatsApp
+- Invoice sharing by SMS
+- Invoice sharing as PDF
+
+
+2. Inventory
+------------
+- Stock management
+- Batch-wise stock
+- Expiry date tracking
+- Near-expiry alerts
+- Reorder level
+- Slow-moving stock report
+- Dump/dead stock report
+- Multiple godowns/warehouses
+- Stock availability tracking
+
+
+3. Purchase / Sales
+-------------------
+- Purchase entry
+- Sale billing
+- Supplier records
+- Customer records
+- Shipping/delivery support
+- ERP-to-ERP ordering with distributors
+- Live distributor stock visibility
+- Live distributor rate visibility
+- Live distributor scheme visibility
+
+
+4. Accounting
+-------------
+- Ledger/account management
+- Expense tracking
+- Balance sheet
+- Payment collection
+- Bill-wise reconciliation
+- Customer credit limit management
+
+
+5. GST / Compliance
+-------------------
+- GST billing
+- GST return filing
+- e-Invoice
+- e-Way bill
+- Export GST data in Excel
+- Export GST data in JSON
+- Export GST data in CSV
+
+
+6. Reports
+----------
+- Sales reports
+- Stock reports
+- Expiry reports
+- Reorder reports
+- MIS/business reports
+- Owner dashboard
+- Mobile owner reports
+
+
+7. Mobile / Communication
+-------------------------
+- WhatsApp invoicing
+- Payment reminders
+- Retailer mobile app
+- Salesman mobile app
+- Owner mobile app
+- Sales team order collection
+- Sales team payment collection
+- Owner live sales reports
+
+
+8. Pharmacy-Specific
+--------------------
+- Prescription management
+- Doctor commission management
+- MR commission management
+- Expiry management
+- Reorder management
+- Digital collections
+- Fast medicine search by salt, brand, and name
+
+
+Recommended 14-Day MVP Priority
+===============================
+
+Phase 1: Core ERP Workflow
+--------------------------
+- Medicine add, edit, delete, list, search
+- Purchase entry
+- Sale entry
+- Stock increase from purchase
+- Stock decrease from sale
+- Stock transaction history
+- Batch number and expiry date support
+
+
+Phase 2: Better Billing
+-----------------------
+- Sale cart with multiple medicines
+- Fast medicine search/autocomplete during sale
+- Bill total calculation
+- Sale invoice preview
+- PDF invoice generation
+
+
+Phase 3: Inventory Intelligence
+-------------------------------
+- Low stock alerts
+- Near-expiry alerts
+- Expired stock list
+- Stock report
+- Purchase report
+- Sales report
+
+
+Phase 4: File Import / Export
+-----------------------------
+- Excel stock import
+- Excel stock export
+- CSV stock import
+- CSV stock export
+
+
+Phase 5: AI Features
+--------------------
+- Scan medicine for sale entry
+- Scan supplier invoice for purchase entry
+- AI chatbot for stock and sales questions
+- AI reorder suggestions
+- AI expiry risk alerts
+
