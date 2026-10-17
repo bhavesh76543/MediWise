@@ -75,7 +75,8 @@ Desktop helps: Bulk files, offline operation, sync queue/conflict review, and in
 Mobile helps: Always-online cloud work, communication, and sync status.
 AI helps: Optional mapping of unfamiliar file columns; never silently overwrite records or decide stock conflicts.
 Build in both: Deliver CSV/Excel contracts first. Then define stable IDs, operation IDs, atomic server stock posting, idempotency, conflict rules, and a resumable outbox. Test two-device sales before sharing stock. Add other integrations afterward.
-Current status: Desktop PARTIAL at schema level - SQLite has a sync_outbox table, but no working sync transport. Mobile uses Supabase. CSV/Excel buttons are placeholders; shared sync, cloud backup, and external integrations are NOT BUILT.
+Excel purchase import: Desktop previews the first rows of an Excel sheet and lets the user map medicine name, batch, expiry, quantity, purchase rate, and MRP columns. It sends the original file and selected mapping to the local backend, which currently logs receipt only. Later: parse all rows, validate dates/numbers, show an editable purchase preview, post bill and stock once confirmed, and remember mappings per supplier. No import data is saved yet.
+Current status: Desktop PARTIAL - SQLite has a sync_outbox table and purchase Excel column mapping/upload, but no working sync transport or Excel purchase posting. Mobile uses Supabase. CSV/Excel export, shared sync, cloud backup, and external integrations are NOT BUILT.
 
 9. AI-assisted capture and help
 Scope: Strip extraction, supplier invoice extraction, human review, confidence handling, and a future pharmacy help/chat interface.

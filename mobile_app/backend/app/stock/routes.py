@@ -3,7 +3,7 @@ from supabase import Client
 
 from app.core.auth import get_current_user_id
 from app.core.supabase import get_supabase
-from app.stock.schemas import StockAdjustmentCreate, StockExchangeCreate
+from app.stock.schemas import StockAdjustmentCreate
 from app.stock.service import StockService
 
 router = APIRouter()
@@ -22,11 +22,3 @@ def adjust_stock(
     service: StockService = Depends(get_service),
 ) -> dict[str, str]:
     return service.adjust(payload)
-
-
-@router.post("/exchange")
-def stock_exchange(
-    payload: StockExchangeCreate,
-    service: StockService = Depends(get_service),
-) -> dict:
-    return service.exchange(payload)
