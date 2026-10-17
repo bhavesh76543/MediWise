@@ -25,5 +25,5 @@ def _normalize_supabase_url(url: str) -> str:
 def _required_env(name: str) -> str:
     value = os.getenv(name)
     if not value:
-        raise RuntimeError(f"{name} is missing in backend/.env")
+        raise RuntimeError(f"{name} is missing in mobile_app/backend/.env")
     return value
