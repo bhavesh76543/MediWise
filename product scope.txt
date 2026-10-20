@@ -5,6 +5,8 @@ Build a fast, offline-capable pharmacy ERP on Windows and a connected mobile com
 
 Status key: BUILT = present in checked-in code; PARTIAL = working foundation or prototype; NOT BUILT = no usable workflow. These are code-inspection statuses, not production-readiness claims.
 
+Desktop database access: Flutter opens the existing local SQLite database in read-only mode for medicine lists/search, customer suggestions, previous bills, purchase/sale history and bill details, and stock history. These reads bypass FastAPI. All stock and bill changes continue through FastAPI transactions. Both processes use the same database path; custom MEDIWISE_DB_PATH settings must match. Flutter does not create or migrate the database. Mobile database access is unchanged.
+
 1. Medicine and stock
 Scope: Medicine master, batch/expiry/MRP/rates, quantities, unit conversion, racks/godowns, movements, shortages, reorder points, and expiry alerts.
 Process: Create a medicine and batch; receive stock through purchase or adjustment; select a batch during sale; record every movement; show current quantity and expiry risk.
@@ -12,7 +14,16 @@ Desktop helps: Main inventory workspace for large catalogs, stock counting, batc
 Mobile helps: Quick online lookup, batch details, simple additions/edits, and counter stock checks.
 AI helps: Cropped strip OCR suggests batch, expiry, and MRP. The user verifies before any stock change.
 Build in both: Agree on medicine/batch identity and units. Extend SQLite and Supabase schemas; add desktop API/UI and mobile read/write flows; test identical stock rules on both. Shared stock needs the sync work in point 8.
-Current status: Desktop PARTIAL - local CRUD/search, batches, quantity, adjustment, exchange, and history exist. Mobile PARTIAL - medicine list/details, batch grouping, CRUD, and stock history exist. Unit conversion, racks, reorder rules, alerts, and shared stock are NOT BUILT.
+Current status: Desktop PARTIAL - local CRUD/search, batches, quantity, adjustment, and history exist. Desktop unit settings support a base unit, units per strip, and strips per box; medicine editing, purchase/sale entry, and manual adjustments convert pack quantities to base units. Prices and saved quantities remain per base unit, with existing data unchanged. Product-level low-stock thresholds, bulk alert-setting updates, configurable near-expiry warnings, expired-stock filters, and target-based reorder suggestions are implemented. Alerts use combined non-expired batch stock; they are on-screen, not push notifications or automatic supplier orders. Settings use a desktop-only table; cloud schema/sync support remains pending. Mobile PARTIAL - medicine list/details, batch grouping, CRUD, and stock history exist; these new desktop unit/alert features have not been ported. Racks, godowns, physical stock-count reconciliation, and shared stock remain NOT BUILT.
+
+Medicine and stock - Will Be Implemented Later
+- Revise the basic unit handling to match real pharmacy pack sizes, loose quantities, and pack-wise purchase/sale pricing.
+- Rack/bin locations, multiple godowns, and internal godown transfers.
+- Physical stock counting and reconciliation with recorded stock.
+- Harden duplicate-batch validation, expired-stock sale restrictions, and audit coverage for manual quantity edits.
+- Port the desktop unit and alert features to mobile after the rules are finalized.
+- Shared desktop/mobile stock and conflict-safe synchronization remain separate later work under point 8.
+Existing low-stock thresholds, bulk alert settings, near-expiry filters, and reorder suggestions remain implemented; this label applies to the outstanding work above, not to the entire module.
 
 2. Sales and billing
 Scope: Retail/wholesale bills, barcode and keyboard entry, multi-item drafts, batch choice, discounts, cash/credit/split payment, returns, bill lookup, and print/PDF.
@@ -21,7 +32,19 @@ Desktop helps: Fast cashier workflow with keyboard shortcuts, repeat billing, bi
 Mobile helps: Smaller online counter/field sale through search or scan and review.
 AI helps: Strip OCR may prefill batch, expiry, and MRP, not medicine identity or quantity without confirmation.
 Build in both: Define one bill/stock contract. Implement keyboard-first desktop UI and local transaction; match validations in mobile FastAPI; then add payments, returns, and printable output. OCR only creates a draft.
-Current status: Desktop PARTIAL - multi-line sales, inventory/non-inventory items, saved bills, and stock reduction exist. Mobile PARTIAL - single-item sale and stock reduction exist; strip scan extracts candidates but does not automatically add a line. Keyboard-first billing, payment handling, returns, and PDF are NOT BUILT.
+Current status: Desktop PARTIAL - sales use a cart screen with medicine name, batch, expiry, MRP, sale rate, quantity controls, item editing/removal, and totals. Customer names from saved sales are suggested while typing; a customer's previous bills are shown in a selectable list with medicine details for the selected bill, which can be resold as a new editable cart with current stock details/MRP and a fresh bill number. Missing stock requires review. Medicine suggestions appear only after typing, narrow with the query, and show batches by earliest expiry within each medicine; the suggestions list builds rows lazily. Existing/unlisted items, saved bills, and stock reduction exist; combined quantities are checked against available batch stock. PDF generation is the next sales step and is NOT BUILT. Mobile PARTIAL - single-item sale and stock reduction exist; strip scan extracts candidates but does not automatically add a line. Keyboard-first billing, payment handling, and returns are NOT BUILT.
+
+Desktop sales update: Sale PDF generation and saving are implemented, available after saving a sale and from saved sale details. Item-wise and bill-wise discounts support rupee amounts and percentages; the backend applies line discounts first, then the bill discount, with half-up two-decimal rounding. Held carts persist in SQLite without changing/reserving stock and can be resumed or deleted; stock and draft versions are rechecked at posting. Blank bill numbers are assigned transactionally as SAL-000001 onward, with duplicate manual numbers rejected and stable request IDs protecting desktop save retries. Saved-sale search supports bill number/customer and inclusive date ranges through direct SQLite reads. Pharmacy details, invoice title/footer, A4 portrait/landscape, and batch/expiry/MRP column toggles are configurable and snapshotted on each new sale. Existing bills retain their recorded totals. These updates supersede the older PDF NOT BUILT statement above. Direct printer support is still pending. The additions are desktop-only and require later cloud schema/sync support.
+
+Remaining desktop sales and billing - Single-user features
+- Barcode-based medicine/batch entry and keyboard-first billing shortcuts.
+- Cash/credit/split payments, amount received, change due, and outstanding balances; credit tracking needs the local payment/ledger foundation.
+- Full customer records (beyond saved names), customer-specific rates, and credit limits.
+- Direct printer support and additional invoice formats if needed later.
+- Linked sales returns/refunds, partial-return limits, and controlled bill cancellation with stock reversal and audit history.
+- Retail/wholesale pricing choices and schemes.
+- Billing safeguards: expired-stock checks and recorded correction history. Desktop save retry protection is now implemented.
+These do not require another business to have a MediWise account. Cash/manual payment recording can work locally; online payment verification is a separate integration. GST/HSN/tax billing remains linked to point 6, and market-aligned unit pricing remains in the deferred medicine/stock work.
 
 3. Purchasing
 Scope: Supplier master, orders, goods receipt, purchase bills, rate comparison, invoice import, returns, claims, and outstanding amounts.
@@ -75,8 +98,8 @@ Desktop helps: Bulk files, offline operation, sync queue/conflict review, and in
 Mobile helps: Always-online cloud work, communication, and sync status.
 AI helps: Optional mapping of unfamiliar file columns; never silently overwrite records or decide stock conflicts.
 Build in both: Deliver CSV/Excel contracts first. Then define stable IDs, operation IDs, atomic server stock posting, idempotency, conflict rules, and a resumable outbox. Test two-device sales before sharing stock. Add other integrations afterward.
-Excel purchase import: Desktop previews the first rows of an Excel sheet and lets the user map medicine name, batch, expiry, quantity, purchase rate, and MRP columns. It sends the original file and selected mapping to the local backend, which currently logs receipt only. Later: parse all rows, validate dates/numbers, show an editable purchase preview, post bill and stock once confirmed, and remember mappings per supplier. No import data is saved yet.
-Current status: Desktop PARTIAL - SQLite has a sync_outbox table and purchase Excel column mapping/upload, but no working sync transport or Excel purchase posting. Mobile uses Supabase. CSV/Excel export, shared sync, cloud backup, and external integrations are NOT BUILT.
+Excel purchase import: Desktop reads XLS/XLSX locally, previews the first rows, and lets the user map medicine name, batch, expiry, quantity, purchase rate, and MRP columns. All mapped rows then appear in an editable review screen with row removal, date/quantity/price checks, supplier, bill number, and purchase date. Only after confirmation does Flutter send the reviewed items to the existing purchase endpoint, which saves the bill/items, updates SQLite stock, and records stock transactions together. Later: remember mappings per supplier. The raw file receipt endpoint remains available but is no longer used by this review workflow.
+Current status: Desktop PARTIAL - SQLite has a sync_outbox table and an Excel purchase review/posting workflow, but no working sync transport. Mobile uses Supabase. Saved supplier mappings, CSV/Excel export, shared sync, cloud backup, and external integrations are NOT BUILT.
 
 9. AI-assisted capture and help
 Scope: Strip extraction, supplier invoice extraction, human review, confidence handling, and a future pharmacy help/chat interface.
@@ -121,3 +144,35 @@ Mode rules and current status
 - The customer chooses the primary mode during setup. Do not let desktop SQLite and cloud PostgreSQL both accept independent authoritative sales for the same store.
 - Switching modes later requires an explicit migration and reconciliation process; it is not a live toggle between two unsynchronized databases.
 - Neither mode is complete yet. Today the desktop app writes to local SQLite and the mobile app writes to Supabase independently. The desktop-to-mobile connection in Option 1 and the complete cloud-only ERP workflow in Option 2 still need to be built and tested.
+
+Pre Testing Features to Be Build
+
+Single-user scope
+These workflows do not require another customer, supplier, or business to have a MediWise account. Customers and suppliers can be records maintained by one business. This is a completion checklist, not a claim that every feature below is currently missing. Existing foundations should be completed and verified rather than rebuilt.
+
+1. Medicine and stock: Medicine CRUD, batch-wise expiry/MRP/rates, stock adjustments and movement history, unit conversion, racks/godowns, stock counting, low-stock alerts, expiry alerts, and reorder suggestions.
+2. Sales and billing: Multi-item cart, medicine search, batch selection, barcode entry, keyboard shortcuts, discounts, customer records, previous bills, reselling, cash/credit/split payments, sales returns, PDF generation, and printing.
+3. Purchases: Supplier records, manual purchase bills, Excel import, invoice extraction, editable review, stock addition, purchase history, purchase returns, claims tracking, and supplier rate comparison.
+4. Wholesale operations: Customer-specific rates, schemes, credit limits, manually entered orders, stock reservation, picking/packing, dispatch records, delivery challans, collections, and internal godown transfers. External parties do not need MediWise accounts for manually maintained records.
+5. Accounts: Customer/supplier ledgers, dues, receipts, payments, expenses, reconciliation, cash flow, profit and loss, trial balance, and balance sheet.
+6. Tax and compliance: GST calculations, HSN codes, tax reports, debit/credit notes, prescription records, and applicable restricted-drug registers. Rules require professional validation before release.
+7. Reports: Sales/purchase summaries, margins, stock valuation, expiry, shortages, and stock movements.
+8. Administration: Local staff permissions, audit logs, settings, and local backup/restore. Staff access does not require another business to use MediWise.
+9. Data exchange: Excel/CSV import/export, manual column mapping, saved supplier mappings, and file-based import from other ERPs.
+10. AI assistance: Mobile medicine-strip extraction, invoice extraction, editable review, retry, confidence display, and future chatbot/report summaries.
+
+Single-user features that need internet and server/external-service access
+- Hosted Gemini invoice extraction and any hosted chatbot or AI report summaries.
+- Cloud backup and restore.
+- Online payment integrations and payment-status verification.
+- E-invoice/e-way bill submission or verification through the applicable external services.
+- Online SMS, email, or messaging reminders.
+- In mobile-primary mode, authoritative inventory, billing, purchases, and other ERP operations use the cloud database and hosted backend.
+- In desktop-primary mode, the mobile companion requires the desktop backend to be reachable; remote use needs secure network connectivity.
+
+Connectivity distinction
+The desktop's local inventory, billing, accounting, reports, file imports/exports, PDF generation, and local backups should work without internet. The local FastAPI backend can run on the same PC; it does not require a hosted server. Medicine-strip OCR/parser processing can remain on-device. Internet-dependent services must not block unrelated local ERP workflows.
+
+Outside this single-user pre-testing scope
+- MediWise-to-MediWise supplier ordering and automatic supplier acceptance/dispatch updates.
+- Shared-stock synchronization and conflict resolution across independently writing devices/databases.

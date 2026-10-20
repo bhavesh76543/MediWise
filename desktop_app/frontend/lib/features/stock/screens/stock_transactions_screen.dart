@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
-import 'api.dart';
+import 'package:mediwise_pc/core/services/api_service.dart';
+import 'package:mediwise_pc/core/services/local_database_service.dart';
+import 'package:mediwise_pc/features/medicines/models/medicine.dart';
+import 'package:mediwise_pc/features/stock/widgets/stock_adjustment_dialog.dart';
 
 class StockPage extends StatefulWidget {
   const StockPage({super.key});
@@ -25,8 +28,8 @@ class _StockPageState extends State<StockPage> {
   Future<void> _load() async {
     setState(() { loading = true; error = null; });
     try {
-      final stock = await api.medicines();
-      final ledger = await api.rows('/stock/transactions');
+      final stock = await LocalDatabase.instance.medicines();
+      final ledger = await LocalDatabase.instance.stockTransactions();
       if (mounted) {
         setState(() {
           medicines = stock;
@@ -94,62 +97,10 @@ class _StockPageState extends State<StockPage> {
             color: change >= 0 ? const Color(0xFF087A51) : const Color(0xFFB34A3C)),
           title: Text('${row['medicine_name'] ?? 'Deleted medicine'}  |  ${row['type']}'),
           subtitle: Text('${row['created_at'].toString().replaceAll('T', ' ').substring(0, 16)}  |  ${row['notes'] ?? ''}'),
-          trailing: Text('${change > 0 ? '+' : ''}$change',
+          trailing: Text('${change > 0 ? '+' : ''}$change ${row['base_unit'] ?? 'unit'}',
             style: const TextStyle(fontWeight: FontWeight.bold)),
         );
       },
     );
   }
 }
-
-class AdjustmentEditor extends StatefulWidget {
-  const AdjustmentEditor({super.key, required this.medicines});
-  final List<Medicine> medicines;
-
-  @override
-  State<AdjustmentEditor> createState() => _AdjustmentEditorState();
-}
-
-class _AdjustmentEditorState extends State<AdjustmentEditor> {
-  Medicine? selected;
-  final change = TextEditingController();
-  final notes = TextEditingController();
-  String? error;
-
-  @override
-  void dispose() { change.dispose(); notes.dispose(); super.dispose(); }
-
-  void _save() {
-    final amount = int.tryParse(change.text.trim());
-    if (selected == null || amount == null || amount == 0 || amount < -2147483648 || amount > 2147483647) {
-      setState(() => error = 'Select a batch and enter a nonzero quantity change');
-      return;
-    }
-    Navigator.pop(context, {
-      'medicine_id': selected!.id,
-      'quantity_change': amount,
-      'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Adjust stock'),
-    content: SizedBox(width: 500, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      DropdownMenu<Medicine>(width: 480, enableFilter: true, requestFocusOnTap: true,
-        label: const Text('Medicine and batch'),
-        dropdownMenuEntries: widget.medicines.map((m) => DropdownMenuEntry(
-          value: m, label: '${m.name}  |  ${m.batch}  |  Qty ${m.quantity}')).toList(),
-        onSelected: (value) => setState(() => selected = value)),
-      TextField(controller: change,
-        decoration: const InputDecoration(labelText: 'Quantity change (+ or -)')),
-      TextField(controller: notes, decoration: const InputDecoration(labelText: 'Reason / notes')),
-      if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
-    ])),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(onPressed: _save, child: const Text('Save adjustment')),
-    ],
-  );
-}
-

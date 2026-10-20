@@ -1,21 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
-class Medicine {
-  const Medicine(this.data);
-  final Map<String, dynamic> data;
-
-  String get id => data['id'] as String;
-  String get name => data['medicine_name'] as String;
-  String get batch => (data['batch_no'] as String?) ?? '';
-  String get expiry => (data['expiry_date'] as String?) ?? '';
-  String get mrp => data['mrp'].toString();
-  String get rate => data['rate'].toString();
-  int get quantity => data['quantity'] as int;
-}
+import 'package:mediwise_pc/core/config/app_config.dart';
 
 class LocalApi {
-  static const baseUrl = 'http://127.0.0.1:8001';
+  static const baseUrl = AppConfig.backendUrl;
+
+  static String newRequestId() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
 
   Future<dynamic> request(String method, String path, [Map<String, dynamic>? body]) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
@@ -37,16 +36,6 @@ class LocalApi {
     } finally {
       client.close(force: true);
     }
-  }
-
-  Future<List<Medicine>> medicines() async {
-    final rows = await request('GET', '/medicines') as List<dynamic>;
-    return rows.map((row) => Medicine(row as Map<String, dynamic>)).toList();
-  }
-
-  Future<List<Map<String, dynamic>>> rows(String path) async {
-    final result = await request('GET', path) as List<dynamic>;
-    return result.cast<Map<String, dynamic>>();
   }
 
   Future<Map<String, dynamic>> uploadExcel(

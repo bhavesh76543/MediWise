@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:excel_community/excel_community.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'package:mediwise_pc/features/purchases/data/excel_preview_reader.dart';
 
 const _fields = <String, String>{
   'medicine_name': 'Medicine name',
@@ -25,22 +26,13 @@ String _columnLetter(int index) {
   return label;
 }
 
-Map<String, List<List<String>>> _readPreview(String path) {
-  final workbook = Excel.decodeBytes(File(path).readAsBytesSync());
-  return {
-    for (final entry in workbook.tables.entries)
-      entry.key: entry.value.rows.take(20).map((row) =>
-          row.map((cell) => cell?.displayText.trim() ?? '').toList()).toList(),
-  };
-}
-
 Future<Map<String, dynamic>?> showExcelMapping(
     BuildContext context, String path) async {
   final size = await File(path).length();
   if (size == 0 || size > 20 * 1024 * 1024) {
     throw Exception('Choose a non-empty Excel file up to 20 MB');
   }
-  final sheets = await compute(_readPreview, path);
+  final sheets = await compute(readExcelPreview, path);
   if (!context.mounted) return null;
   if (sheets.isEmpty || sheets.values.every((rows) => rows.isEmpty)) {
     throw Exception('No rows found in this workbook');
@@ -186,7 +178,7 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(onPressed: columnCount == 0 ? null : _send,
-          child: const Text('Send file and mapping')),
+          child: const Text('Review rows')),
       ],
     );
   }

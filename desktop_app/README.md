@@ -1,17 +1,88 @@
 # MediWise desktop: offline medicine stock
 
-The Windows Flutter app talks only to the local FastAPI service. The service
-stores records in SQLite using `schema.sql`. It currently supports batch-wise
+The Windows Flutter app reads the existing SQLite database directly in read-only
+mode using `sqflite_common_ffi`. Medicine lists/search, customer suggestions,
+sale/purchase bill lists and details, and stock history do not need FastAPI running.
+All changes still go through the local FastAPI service, which stores records
+in SQLite using `schema.sql`. It currently supports batch-wise
 medicine stock, multi-line purchase and sale bills, manual stock adjustments,
 and bill/stock history. Every write adds a pending record to
 `desktop_sync_outbox` in the same transaction. No Supabase connection or upload
 is active yet.
 
-Medicine image scanning stays mobile-only. Desktop supplier-invoice extraction
-and Excel parsing/stock updates are not implemented yet. The Purchases screen
-can select an `.xlsx` or `.xls` file and send it to the local backend. The
-backend prints `BACKEND_EXCEL_RECEIVED` with the filename and byte count, then
-discards the bytes without saving or importing them.
+Medicine image scanning stays mobile-only. Desktop Excel import reads XLS/XLSX,
+supports manual column mapping and an editable review, and sends confirmed items
+to FastAPI to save the purchase and update stock. Supplier-image extraction and
+cloud synchronization are not implemented yet.
+
+## Units and stock alerts
+
+On the Medicines screen, use the settings icon next to a medicine to set its
+base unit, units per strip, strips per box, low-stock threshold, reorder target,
+and near-expiry warning days. Settings apply to every batch of that medicine,
+including batches received later. Select multiple medicines and choose
+**Set alerts** to apply the same alert settings together; pack sizes are not
+changed by bulk alert updates.
+
+Stock, bill quantities, adjustments, rates, and MRP are stored in base units.
+For example, with 10 tablets per strip and 10 strips per box, receiving one box
+adds 100 tablets and selling two strips removes 20 tablets. Enter prices per
+tablet in this example, not per strip. Excel review quantities and prices are
+also base-unit values. Existing quantities/prices are never automatically
+rescaled when pack settings change. Configure them consistently before billing.
+
+Low-stock alerts trigger when combined non-expired batch stock is at or below
+the configured threshold. A blank/disabled threshold means no low-stock alert.
+Reorder suggestions show target minus available stock when low; a blank target
+uses twice the threshold, minimum 1, capped at the stock limit. They do not place
+orders. Unknown-expiry stock counts as available but cannot produce an expiry
+warning. Expiry today is near-expiry, not already expired; expired batches with
+stock have their own filter. Near-expiry defaults to 90 days and is configurable.
+Alerts are on-screen, not push notifications. Use Refresh to reload external
+database changes; the date-based calculations refresh each minute.
+
+Restart the backend after updating so it creates the additional
+`medicine_stock_settings` table safely in an existing database. Flutter continues
+to read settings and stock directly; saving settings uses `PUT /stock/settings`.
+The backend also adds a base-unit snapshot column to purchase items, sale items,
+and stock transactions, preserving new record labels independently of the medicine.
+Existing records retain their quantities/prices and default to the generic `unit`
+label. No cloud schema is changed. These additions are desktop-only until a
+matching cloud schema and sync contract are added.
+
+## Sales discounts, held bills, and invoices
+
+- In a sale item editor, enter an item discount as a rupee amount for that line
+  or a percentage. The cart also supports a bill-wide amount or percentage.
+  Item discounts apply first; the bill discount applies to the remaining subtotal.
+  Percentages round half-up to two decimals per line and once for the bill.
+  The backend recalculates and validates every amount; stock deduction still
+  follows the actual sold quantities, not discounted prices.
+- **Hold bill** saves the cart and discounts locally without changing or
+  reserving stock. On **Sales > Held bills**, resume or delete a held bill.
+  Held bills survive app restarts. Stock is checked again on final save; a
+  shortage leaves the held bill available for correction. Version checks stop
+  an older open copy from overwriting or posting an updated held bill.
+- Leave the bill-number field blank for automatic numbering: `SAL-000001`,
+  `SAL-000002`, etc. Numbers are assigned transactionally when a sale is posted,
+  not while it is held. Failed saves do not consume a number. Manual sale
+  numbers remain supported but must not duplicate another saved sale number.
+  New desktop save requests have stable IDs so retrying the same request does
+  not deduct stock a second time.
+- The Sales search matches bill number or customer name. Use the date-range
+  picker to include both start and end dates. These reads go directly to SQLite.
+- The store icon on Sales opens **Pharmacy and invoice settings**: name,
+  address, phone, email, registration/licence text, invoice title, footer,
+  A4 portrait/landscape, and batch/expiry/MRP column toggles.
+  Details and layout are snapshotted at sale time; later settings edits do not
+  change already saved invoices. Older bills without a snapshot use the generic
+  header. This is PDF configuration, not direct printing or tax compliance.
+
+Restart the backend after updating to migrate existing databases safely. This
+adds sales discount/snapshot/request fields, line discount fields, and desktop
+tables for held bills, number sequences, and pharmacy settings. Existing bill
+totals remain unchanged. Drafts/settings are desktop-only; cloud sync still
+needs corresponding schema and reconciliation work. No new packages are needed.
 
 ## Start the backend (Command Prompt)
 
@@ -24,6 +95,10 @@ python -m uvicorn main:app --host 127.0.0.1 --port 8001
 ```
 
 The first start creates `%LOCALAPPDATA%\MediWise\desktop\mediwise.sqlite3`.
+Flutter opens this same existing file; it never creates or migrates it.
+If using a custom database location, set the same absolute `MEDIWISE_DB_PATH`
+environment variable in both terminals before starting the backend and Flutter.
+Flutter also accepts `--dart-define=MEDIWISE_DB_PATH=<absolute path>`.
 If you already know the real Supabase Auth user UUID, set
 `MEDIWISE_USER_ID` in Command Prompt **before the first start**. Otherwise a
 provisional offline UUID is created and must be linked before future sync.
@@ -41,6 +116,8 @@ flutter run -d windows
 Run `flutter create` only once to add the standard Windows runner files; do
 not use `--overwrite`, so the prepared `lib/main.dart` stays in place.
 The app expects the backend at `127.0.0.1:8001`.
+The backend must be running for additions, edits, deletions, sales, purchases,
+and stock adjustments. Existing records can still be read when it is stopped.
 
 ## Isolated backend test
 
