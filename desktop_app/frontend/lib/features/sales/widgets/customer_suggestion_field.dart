@@ -4,7 +4,10 @@ import 'package:mediwise_pc/core/services/local_database_service.dart';
 
 class CustomerSuggestionField extends StatefulWidget {
   const CustomerSuggestionField({super.key, required this.controller,
-    required this.onChanged, required this.onError});
+    required this.onChanged, required this.onError, this.autofocus = false,
+    this.onSubmitted});
+  final bool autofocus;
+  final VoidCallback? onSubmitted;
   final TextEditingController controller;
   final VoidCallback onChanged;
   final ValueChanged<String> onError;
@@ -36,12 +39,19 @@ class _CustomerSuggestionFieldState extends State<CustomerSuggestionField> {
         return const <String>[];
       }
     },
-    onSelected: (_) => widget.onChanged(),
+    onSelected: (_) {
+      widget.onChanged();
+      widget.onSubmitted?.call();
+    },
     fieldViewBuilder: (context, controller, focusNode, submit) => TextField(
       controller: controller, focusNode: focusNode,
+      autofocus: widget.autofocus,
       decoration: const InputDecoration(labelText: 'Customer name'),
       onChanged: (_) => widget.onChanged(),
-      onSubmitted: (_) => submit(),
+      onSubmitted: (_) {
+        submit();
+        if (focus.hasFocus) widget.onSubmitted?.call();
+      },
     ),
     optionsViewBuilder: (context, select, options) {
       final names = options.toList();

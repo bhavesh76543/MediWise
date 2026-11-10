@@ -13,6 +13,11 @@ class MedicineEditor extends StatefulWidget {
 
 class _MedicineEditorState extends State<MedicineEditor> {
   final formKey = GlobalKey<FormState>();
+  final quantityFocus = FocusNode();
+  final expiryFocus = FocusNode();
+  final rateFocus = FocusNode();
+  final mrpFocus = FocusNode();
+  bool choosingDate = false;
   int quantityFactor = 1;
   late final name = TextEditingController(text: widget.medicine?.name ?? '');
   late final batch = TextEditingController(text: widget.medicine?.batch ?? '');
@@ -22,7 +27,25 @@ class _MedicineEditorState extends State<MedicineEditor> {
   late final mrp = TextEditingController(text: widget.medicine?.mrp ?? '0.00');
 
   @override
+  void initState() {
+    super.initState();
+    expiryFocus.addListener(_onExpiryFocus);
+  }
+
+  void _onExpiryFocus() {
+    if (!expiryFocus.hasFocus || choosingDate) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && expiryFocus.hasFocus && !choosingDate) _chooseDate();
+    });
+  }
+
+  @override
   void dispose() {
+    quantityFocus.dispose();
+    expiryFocus.removeListener(_onExpiryFocus);
+    expiryFocus.dispose();
+    rateFocus.dispose();
+    mrpFocus.dispose();
     for (final controller in [name, batch, expiry, quantity, rate, mrp]) {
       controller.dispose();
     }
@@ -47,19 +70,29 @@ class _MedicineEditorState extends State<MedicineEditor> {
   }
 
   Future<void> _chooseDate() async {
+    if (choosingDate || !mounted) return;
+    choosingDate = true;
     final today = DateTime.now();
     final stored = DateTime.tryParse(expiry.text);
     final initial = stored != null && stored.year >= 2000 && stored.year <= 2100
         ? stored
         : today;
-    final selected = await showDatePicker(
+    try {
+      final selected = await showDatePicker(
       context: context,
       initialDate: initial,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
-    if (selected != null) {
-      expiry.text = selected.toIso8601String().substring(0, 10);
+      if (!mounted) return;
+      if (selected != null) {
+        expiry.text = selected.toIso8601String().substring(0, 10);
+      }
+    } finally {
+      if (mounted) {
+        quantityFocus.requestFocus();
+      }
+      choosingDate = false;
     }
   }
 
@@ -78,21 +111,40 @@ class _MedicineEditorState extends State<MedicineEditor> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.medicine == null ? 'Add medicine' : 'Edit medicine'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
+      contentPadding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
+      title: Row(children: [
+        const Icon(Icons.medication_outlined, color: Color(0xFF087F72)),
+        const SizedBox(width: 12),
+        Expanded(child: Text(widget.medicine == null ? 'Add medicine' : 'Edit medicine',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600))),
+      ]),
       content: SizedBox(
-        width: 480,
+        width: 640,
         child: SingleChildScrollView(
           child: Form(
             key: formKey,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextFormField(
+                autofocus: true,
+                textInputAction: TextInputAction.next,
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Medicine name'),
                 validator: (text) => text == null || text.trim().isEmpty ? 'Required' : null,
               ),
-              TextFormField(controller: batch, decoration: const InputDecoration(labelText: 'Batch number')),
+              const SizedBox(height: 22),
+              TextFormField(controller: batch, textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => expiryFocus.requestFocus(),
+                decoration: const InputDecoration(labelText: 'Batch number')),
+              const SizedBox(height: 22),
               TextFormField(
                 controller: expiry,
+                focusNode: expiryFocus,
+                onTap: _chooseDate,
+                textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => quantityFocus.requestFocus(),
                 decoration: InputDecoration(
                   labelText: 'Expiry date',
                   hintText: 'YYYY-MM-DD',
@@ -100,21 +152,35 @@ class _MedicineEditorState extends State<MedicineEditor> {
                 ),
                 validator: _date,
               ),
+              const SizedBox(height: 22),
               StockQuantityInput(
+                focusNode: quantityFocus,
                 controller: quantity,
                 medicine: widget.medicine,
                 label: 'Stock quantity', allowZero: true,
                 onFactorChanged: (factor) => quantityFactor = factor,
               ),
-              TextFormField(controller: rate, decoration: InputDecoration(labelText: 'Rate per ${widget.medicine?.baseUnit ?? 'unit'}'), keyboardType: TextInputType.number, validator: _money),
-              TextFormField(controller: mrp, decoration: InputDecoration(labelText: 'MRP per ${widget.medicine?.baseUnit ?? 'unit'}'), keyboardType: TextInputType.number, validator: _money),
+              const SizedBox(height: 22),
+              TextFormField(controller: rate, focusNode: rateFocus,
+                textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => mrpFocus.requestFocus(),
+                decoration: InputDecoration(labelText: 'Rate per ${widget.medicine?.baseUnit ?? 'unit'}'),
+                keyboardType: TextInputType.number, validator: _money),
+              const SizedBox(height: 22),
+              TextFormField(controller: mrp, focusNode: mrpFocus,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                decoration: InputDecoration(labelText: 'MRP per ${widget.medicine?.baseUnit ?? 'unit'}'),
+                keyboardType: TextInputType.number, validator: _money),
+              const SizedBox(height: 8),
             ]),
           ),
         ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _submit, child: const Text('Save')),
+        FilledButton.icon(onPressed: _submit, icon: const Icon(Icons.check, size: 18),
+          label: const Text('Save medicine')),
       ],
     );
   }

@@ -15,6 +15,141 @@ import main
 
 
 class MedicineOfflineTests(unittest.TestCase):
+    def test_sale_schemes_stock_discounts_holds_and_retries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original_path = main.DB_PATH
+            main.DB_PATH = Path(directory) / 'schemes.sqlite3'
+            try:
+                main.initialize()
+                medicine = main.add_medicine(main.MedicineInput(medicine_name='Dolo', quantity=30))
+                item = main.SaleLine(medicine_id=medicine['id'], medicine_name='Dolo', quantity=20,
+                    rate=Decimal('10'), scheme_buy=10, scheme_free=1,
+                    discount_type='percent', discount_value=Decimal('10'))
+                key = uuid4()
+                main.hold_sale(key, main.HeldSaleInput(items=[item]))
+                self.assertEqual(main.list_medicines()[0]['quantity'], 30)
+                data = main.SaleInput(request_id=key, draft_id=key, draft_version=1,
+                    items=[item], discount_value=Decimal('5'))
+                sale = main.create_sale(data)
+                self.assertEqual((sale['gross_amount'], sale['total_amount']), ('200.00', '175.00'))
+                saved = main.sale_detail(UUID(sale['id']))['items'][0]
+                self.assertEqual((saved['scheme_buy'], saved['scheme_free'], saved['free_quantity']), (10, 1, 2))
+                self.assertEqual(main.list_stock_transactions()[0]['quantity_change'], -22)
+                self.assertEqual(main.create_sale(data)['id'], sale['id'])
+                self.assertEqual(main.list_medicines()[0]['quantity'], 8)
+                self.assertEqual(main.SaleLine(medicine_name='X', quantity=25, scheme_buy=10, scheme_free=2).free_quantity, 4)
+                self.assertEqual(main.SaleLine(medicine_name='X', quantity=9, scheme_buy=10, scheme_free=1).free_quantity, 0)
+                for values in [{'scheme_buy': 0, 'scheme_free': 1}, {'scheme_buy': 10, 'scheme_free': 0},
+                               {'scheme_buy': 1, 'scheme_free': 2147483647}]:
+                    with self.assertRaises(ValueError):
+                        main.SaleLine(medicine_name='X', quantity=10, **values)
+                with self.assertRaises(main.HTTPException):
+                    main.create_sale(main.SaleInput(items=[main.SaleLine(medicine_id=medicine['id'],
+                        medicine_name='Dolo', quantity=8, scheme_buy=4, scheme_free=1)]))
+                self.assertEqual(main.list_medicines()[0]['quantity'], 8)
+                self.assertEqual(len(main.list_sales()), 1)
+                self.assertEqual(main.create_sale(main.SaleInput(items=[main.SaleLine(medicine_name='X', quantity=1)]))['bill_no'], 'SAL-000002')
+            finally:
+                main.DB_PATH = original_path
+
+    def test_scheme_migration_and_combined_batch_stock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original_path = main.DB_PATH
+            main.DB_PATH = Path(directory) / 'old-schemes.sqlite3'
+            try:
+                schema = '\n'.join(line for line in (main.ROOT / 'schema.sql').read_text(encoding='utf-8').splitlines()
+                    if not line.startswith(('    scheme_buy ', '    scheme_free ', '    free_quantity ')))
+                with closing(main.connect()) as connection, connection:
+                    connection.executescript(schema)
+                    connection.execute("INSERT INTO sales (id, user_id, total_amount) VALUES ('old', 'owner', '20.00')")
+                    connection.execute("INSERT INTO sale_items (id, sale_id, medicine_name, quantity, rate, total) VALUES ('old-line', 'old', 'X', 2, '10.00', '20.00')")
+                main.initialize()
+                main.initialize()
+                with closing(main.connect()) as connection:
+                    row = connection.execute("SELECT * FROM sale_items WHERE id='old-line'").fetchone()
+                    self.assertEqual((row['scheme_buy'], row['scheme_free'], row['free_quantity'], row['total']), (0, 0, 0, '20.00'))
+                medicine = main.add_medicine(main.MedicineInput(medicine_name='Dolo', quantity=21))
+                item = main.SaleLine(medicine_id=medicine['id'], medicine_name='Dolo', quantity=10, scheme_buy=10, scheme_free=1)
+                with self.assertRaises(main.HTTPException):
+                    main.create_sale(main.SaleInput(items=[item, item]))
+                self.assertEqual(main.list_medicines()[0]['quantity'], 21)
+                self.assertEqual(main.list_stock_transactions(), [])
+            finally:
+                main.DB_PATH = original_path
+
+    def test_legacy_purchase_suppliers_are_available_after_migration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original_path = main.DB_PATH
+            main.DB_PATH = Path(directory) / 'legacy-supplier.sqlite3'
+            try:
+                with closing(main.connect()) as connection, connection:
+                    connection.execute('''CREATE TABLE purchases (id TEXT PRIMARY KEY, user_id TEXT,
+                        bill_no TEXT, supplier_name TEXT, purchase_date TEXT, total_amount TEXT,
+                        notes TEXT, created_at TEXT)''')
+                    connection.execute("INSERT INTO purchases VALUES ('old', 'owner', 'P-1', ' Old Supplier ', '2026-10-20', '100.00', NULL, 'now')")
+                    connection.execute("INSERT INTO purchases VALUES ('old2', 'owner', 'P-2', 'old supplier', '2026-10-20', '20.00', NULL, 'now')")
+                main.initialize()
+                main.initialize()
+                with closing(main.connect()) as connection:
+                    self.assertEqual(connection.execute('SELECT COUNT(*) FROM suppliers').fetchone()[0], 1)
+                    self.assertEqual(connection.execute('SELECT COUNT(DISTINCT supplier_id) FROM purchases').fetchone()[0], 1)
+                    self.assertEqual(connection.execute("SELECT total_amount FROM purchases WHERE id='old'").fetchone()[0], '100.00')
+                    self.assertEqual(connection.execute("SELECT supplier_snapshot FROM purchases WHERE id='old'").fetchone()[0], '{}')
+            finally:
+                main.DB_PATH = original_path
+
+    def test_purchase_supplier_mapping_saved_atomically_and_reused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            original_path = main.DB_PATH
+            main.DB_PATH = Path(directory) / 'supplier.sqlite3'
+            try:
+                main.initialize()
+                mapping = main.ExcelMappingInput(sheet='Stock', header_row=0, data_start_row=1,
+                    columns={'medicine_name': 0, 'quantity': 1, 'rate': 2, 'mrp': 3},
+                    headers=['Medicine', 'Qty', 'Rate', 'MRP'])
+                supplier = main.SupplierInput(name=' Test Supplier ', phone='12345', address='Main Road', registration='DL-123')
+                item = main.PurchaseLine(medicine_name='Dolo', quantity=10, rate=Decimal('2.00'), mrp=Decimal('3.00'))
+                first = main.create_purchase(main.PurchaseInput(supplier=supplier, excel_mapping=mapping, items=[item]))
+                self.assertEqual(first['supplier_name'], 'Test Supplier')
+                supplier_id = first['supplier_id']
+                self.assertEqual(json.loads(first['supplier_snapshot'])['phone'], '12345')
+                second = main.create_purchase(main.PurchaseInput(
+                    supplier=main.SupplierInput(id=supplier_id, name='Test Supplier', phone='67890', address='New address'), items=[item]))
+                self.assertEqual(second['supplier_id'], supplier_id)
+                self.assertEqual(main.list_medicines()[0]['quantity'], 20)
+                self.assertEqual(json.loads(main.purchase_detail(UUID(first['id']))['supplier_snapshot'])['phone'], '12345')
+                # Typing an existing name without selecting it does not erase its saved contacts.
+                main.create_purchase(main.PurchaseInput(supplier_name='test supplier', items=[item]))
+                with closing(main.connect()) as connection:
+                    self.assertEqual(connection.execute('SELECT COUNT(*) FROM suppliers').fetchone()[0], 1)
+                    saved = connection.execute('SELECT * FROM suppliers').fetchone()
+                    self.assertEqual(saved['phone'], '67890')
+                    self.assertEqual(json.loads(connection.execute('SELECT mapping_json FROM supplier_excel_mappings').fetchone()[0])['columns'], mapping.columns)
+                    operations = json.loads(connection.execute('SELECT payload_json FROM desktop_sync_outbox ORDER BY rowid LIMIT 1').fetchone()[0])
+                    self.assertEqual(operations['supplier']['id'], supplier_id)
+                    self.assertEqual(operations['supplier_excel_mapping']['headers'], mapping.headers)
+                # A failed purchase must not update supplier details or the remembered mapping.
+                invalid = main.PurchaseLine(medicine_id=uuid4(), medicine_name='Missing', quantity=1)
+                changed = mapping.model_copy(update={'sheet': 'Changed'})
+                with self.assertRaises(main.HTTPException):
+                    main.create_purchase(main.PurchaseInput(
+                        supplier=main.SupplierInput(id=supplier_id, name='Test Supplier', phone='BAD'),
+                        excel_mapping=changed, items=[invalid]))
+                with self.assertRaises(main.HTTPException):
+                    main.create_purchase(main.PurchaseInput(supplier=main.SupplierInput(name='Rollback supplier'),
+                        excel_mapping=mapping, items=[invalid]))
+                with closing(main.connect()) as connection:
+                    self.assertEqual(connection.execute('SELECT COUNT(*) FROM suppliers').fetchone()[0], 1)
+                    self.assertEqual(connection.execute('SELECT phone FROM suppliers').fetchone()[0], '67890')
+                    self.assertEqual(json.loads(connection.execute('SELECT mapping_json FROM supplier_excel_mappings').fetchone()[0])['sheet'], 'Stock')
+                with self.assertRaises(main.HTTPException):
+                    main.create_purchase(main.PurchaseInput(items=[item], excel_mapping=mapping))
+                with self.assertRaises(ValueError):
+                    main.ExcelMappingInput(sheet='Stock', header_row=0, data_start_row=1,
+                        columns={'medicine_name': 0, 'quantity': 0, 'rate': 2, 'mrp': 3}, headers=mapping.headers)
+            finally:
+                main.DB_PATH = original_path
+
     def test_legacy_billing_columns_migrate_without_changing_totals(self):
         with tempfile.TemporaryDirectory() as directory:
             original_path = main.DB_PATH

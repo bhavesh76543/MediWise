@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mediwise_pc/features/medicines/models/medicine.dart';
 
 class StockQuantityInput extends StatefulWidget {
   const StockQuantityInput({super.key, required this.controller, required this.label,
-    required this.onFactorChanged, this.medicine, this.allowZero = false, this.signed = false});
+    required this.onFactorChanged, this.medicine, this.allowZero = false, this.signed = false,
+    this.focusNode, this.onUnitSelected});
+  final VoidCallback? onUnitSelected;
+  final FocusNode? focusNode;
   final TextEditingController controller;
   final String label;
   final Medicine? medicine;
@@ -16,9 +20,24 @@ class StockQuantityInput extends StatefulWidget {
 }
 
 class _StockQuantityInputState extends State<StockQuantityInput> {
+  final unitFocus = FocusNode();
   String? unit;
   Map<String, int> get units => widget.medicine?.quantityUnits ?? {'unit': 1};
   String get chosen => units.containsKey(unit) ? unit! : units.keys.first;
+
+  void _advanceQuantity() {
+    if (units.length == 1 && widget.onUnitSelected != null) {
+      widget.onUnitSelected!();
+    } else {
+      unitFocus.requestFocus();
+    }
+  }
+
+  @override
+  void dispose() {
+    unitFocus.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant StockQuantityInput oldWidget) {
@@ -30,8 +49,16 @@ class _StockQuantityInputState extends State<StockQuantityInput> {
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: TextFormField(
+        Expanded(child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter): _advanceQuantity,
+            const SingleActivator(LogicalKeyboardKey.numpadEnter): _advanceQuantity,
+          },
+          child: TextFormField(
           controller: widget.controller,
+          focusNode: widget.focusNode,
+          textInputAction: TextInputAction.next,
+          onEditingComplete: _advanceQuantity,
           keyboardType: const TextInputType.numberWithOptions(signed: true),
           decoration: InputDecoration(labelText: widget.label),
           onChanged: (_) => setState(() {}),
@@ -44,9 +71,10 @@ class _StockQuantityInputState extends State<StockQuantityInput> {
             }
             return null;
           },
-        )),
+        ))),
         const SizedBox(width: 12),
         SizedBox(width: 125, child: DropdownButtonFormField<String>(
+          focusNode: unitFocus,
           isExpanded: true,
           key: ValueKey('${widget.medicine?.id}:$chosen'),
           initialValue: chosen,
@@ -63,6 +91,7 @@ class _StockQuantityInputState extends State<StockQuantityInput> {
               widget.controller.text = base % factor == 0 ? '${base ~/ factor}' : '1';
             });
             widget.onFactorChanged(factor);
+            widget.onUnitSelected?.call();
           },
         )),
       ]),

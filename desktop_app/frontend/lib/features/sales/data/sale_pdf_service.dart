@@ -16,6 +16,7 @@ Future<Uint8List> buildSalePdf(Map<String, dynamic> sale) async {
   final showExpiry = settings['show_expiry'] != false;
   final showMrp = settings['show_mrp'] != false;
   final hasDiscount = items.any((item) => item['discount_amount'] != null && item['discount_amount'] != '0.00');
+  final hasScheme = items.any((item) => (item['scheme_buy'] as int? ?? 0) > 0);
   final number = sale['bill_no']?.toString().trim();
   final billNumber = number == null || number.isEmpty ? sale['id'].toString() : number;
   String value(dynamic input) => input == null || input.toString().isEmpty ? '-' : input.toString();
@@ -48,10 +49,12 @@ Future<Uint8List> buildSalePdf(Map<String, dynamic> sale) async {
       pw.SizedBox(height: 18),
       pw.TableHelper.fromTextArray(
         headers: ['Medicine', if (showBatch) 'Batch', if (showExpiry) 'Expiry',
-          'Qty', if (showMrp) 'MRP', 'Rate', if (hasDiscount) 'Discount', 'Amount'],
+          'Paid qty', if (hasScheme) 'Scheme / free', if (showMrp) 'MRP', 'Rate', if (hasDiscount) 'Discount', 'Amount'],
         data: items.map((item) => [
           value(item['medicine_name']), if (showBatch) value(item['batch_no']),
           if (showExpiry) value(item['expiry_date']), '${value(item['quantity'])} ${item['base_unit'] ?? 'unit'}',
+          if (hasScheme) (item['scheme_buy'] as int? ?? 0) > 0
+              ? '${item['scheme_buy']}+${item['scheme_free']}\nFree ${item['free_quantity'] ?? 0}' : '-',
           if (showMrp) value(item['mrp']), value(item['rate']),
           if (hasDiscount) value(item['discount_amount'] ?? '0.00'), value(item['total']),
         ]).toList(),

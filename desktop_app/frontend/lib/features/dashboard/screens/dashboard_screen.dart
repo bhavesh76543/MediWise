@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:mediwise_pc/core/services/api_service.dart';
 import 'package:mediwise_pc/core/services/local_database_service.dart';
@@ -9,6 +10,8 @@ import 'package:mediwise_pc/features/stock/screens/stock_transactions_screen.dar
 import 'package:mediwise_pc/features/medicines/screens/medicine_form_screen.dart';
 import 'package:mediwise_pc/features/stock/models/stock_alert.dart';
 import 'package:mediwise_pc/features/stock/widgets/stock_settings_dialog.dart';
+import 'package:mediwise_pc/features/accounting/data/accounting_preview_store.dart';
+import 'package:mediwise_pc/features/accounting/screens/accounts_screen.dart';
 
 class MedicineHome extends StatefulWidget {
   const MedicineHome({super.key});
@@ -28,10 +31,34 @@ class _MedicineHomeState extends State<MedicineHome> {
   final selected = <String>{};
   Timer? alertClock;
   bool savingSettings = false;
+  final accountingPreview = AccountingPreviewStore();
 
   void _openSection(int value) {
     setState(() => section = value);
     if (value == 0) _load();
+  }
+
+  KeyEventResult _navigateSections(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if (HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext?.widget is EditableText ||
+        focusContext?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    final direction = event.logicalKey == LogicalKeyboardKey.arrowDown ? 1
+        : event.logicalKey == LogicalKeyboardKey.arrowUp ? -1 : 0;
+    if (direction == 0) return KeyEventResult.ignored;
+    final next = (section + direction).clamp(0, 4);
+    if (next != section) _openSection(next);
+    return KeyEventResult.handled;
   }
 
   @override
@@ -48,6 +75,7 @@ class _MedicineHomeState extends State<MedicineHome> {
   void dispose() {
     search.dispose();
     alertClock?.cancel();
+    accountingPreview.dispose();
     super.dispose();
   }
 
@@ -158,7 +186,10 @@ class _MedicineHomeState extends State<MedicineHome> {
     final shown = alerts.where((alert) => matches(alert, stockFilter) && alert.batches.any((item) =>
       item.name.toLowerCase().contains(query) || item.batch.toLowerCase().contains(query))).toList();
     final allSelected = shown.isNotEmpty && shown.every((alert) => selected.contains(alert.medicine.key));
-    return Scaffold(
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _navigateSections,
+      child: Scaffold(
       bottomNavigationBar: MediaQuery.sizeOf(context).width < 850
           ? NavigationBar(selectedIndex: section, onDestinationSelected: _openSection,
               destinations: const [
@@ -166,36 +197,42 @@ class _MedicineHomeState extends State<MedicineHome> {
                 NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'Purchases'),
                 NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), label: 'Sales'),
                 NavigationDestination(icon: Icon(Icons.history_outlined), label: 'Stock'),
+                NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Accounts'),
               ])
           : null,
       body: Row(
         children: [
           if (MediaQuery.sizeOf(context).width >= 850)
             Container(
-              width: 224,
-              color: const Color(0xFFE5EBE8),
-              padding: const EdgeInsets.fromLTRB(18, 30, 18, 20),
+              width: 232,
+              color: const Color(0xFF222C30),
+              padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('MediWise', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 5),
-                  Text('Desktop ERP', style: TextStyle(color: Colors.grey.shade700)),
-                  const SizedBox(height: 28),
-                  ListTile(leading: const Icon(Icons.medication_outlined), title: const Text('Medicines'),
-                    selected: section == 0, onTap: () => _openSection(0)),
-                  ListTile(leading: const Icon(Icons.shopping_cart_outlined), title: const Text('Purchases'),
-                    selected: section == 1, onTap: () => _openSection(1)),
-                  ListTile(leading: const Icon(Icons.point_of_sale_outlined), title: const Text('Sales'),
-                    selected: section == 2, onTap: () => _openSection(2)),
-                  ListTile(leading: const Icon(Icons.history_outlined), title: const Text('Stock history'),
-                    selected: section == 3, onTap: () => _openSection(3)),
+                  const Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
+                    Icon(Icons.local_pharmacy_outlined, color: Color(0xFF75D6C0), size: 28),
+                    SizedBox(width: 10),
+                    Text('MediWise', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: Colors.white)),
+                  ])),
+                  const Padding(padding: EdgeInsets.fromLTRB(10, 12, 0, 28),
+                    child: Text('PHARMACY WORKSPACE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
+                      color: Color(0xFF9FAFB5), letterSpacing: 0))),
+                  _navigationItem(0, Icons.medication_outlined, 'Medicines'),
+                  _navigationItem(1, Icons.shopping_cart_outlined, 'Purchases'),
+                  _navigationItem(2, Icons.point_of_sale_outlined, 'Sales'),
+                  _navigationItem(3, Icons.history_outlined, 'Stock history'),
+                  _navigationItem(4, Icons.account_balance_wallet_outlined, 'Accounts'),
                   const Spacer(),
-                  const Row(children: [
-                    Icon(Icons.computer, size: 18),
-                    SizedBox(width: 8),
-                    Text('Local database'),
-                  ]),
+                  const Divider(color: Color(0xFF3A454A)),
+                  const SizedBox(height: 12),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
+                    Icon(section == 4 ? Icons.science_outlined : Icons.storage_outlined,
+                      size: 17, color: const Color(0xFF75D6C0)),
+                    const SizedBox(width: 10),
+                    Text(section == 4 ? 'Session preview' : 'Local database',
+                      style: const TextStyle(fontSize: 12, color: Color(0xFFC4CFD3))),
+                  ])),
                 ],
               ),
             ),
@@ -203,6 +240,7 @@ class _MedicineHomeState extends State<MedicineHome> {
             child: section == 1 ? const BillingPage(key: ValueKey('purchases'), purchase: true)
               : section == 2 ? const BillingPage(key: ValueKey('sales'), purchase: false)
               : section == 3 ? const StockPage()
+              : section == 4 ? AccountsScreen(store: accountingPreview)
               : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -214,7 +252,12 @@ class _MedicineHomeState extends State<MedicineHome> {
                     spacing: 16,
                     runSpacing: 12,
                     children: [
-                      const Text('Medicine stock', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Medicine stock', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text('${alerts.length} medicines / ${medicines.length} batches',
+                          style: const TextStyle(fontSize: 13, color: Color(0xFF687580))),
+                      ]),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                       OutlinedButton.icon(
                         onPressed: selected.isEmpty || savingSettings ? null : () => _settings(
@@ -231,6 +274,18 @@ class _MedicineHomeState extends State<MedicineHome> {
                     ],
                   ),
                 ),
+                if (!loading && error == null)
+                  Padding(padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
+                    child: LayoutBuilder(builder: (context, constraints) => Wrap(spacing: 0, runSpacing: 12, children: [
+                      _stockSummary('Medicines', alerts.length, Icons.medication_outlined,
+                        const Color(0xFF087F72), constraints.maxWidth),
+                      _stockSummary('Low stock', alerts.where((a) => a.lowStock).length,
+                        Icons.inventory_2_outlined, const Color(0xFFB57916), constraints.maxWidth),
+                      _stockSummary('Near expiry', alerts.where((a) => a.nearExpiry.isNotEmpty).length,
+                        Icons.schedule_outlined, const Color(0xFF526DA3), constraints.maxWidth),
+                      _stockSummary('Expired', alerts.where((a) => a.expired.isNotEmpty).length,
+                        Icons.event_busy_outlined, const Color(0xFFBB4A50), constraints.maxWidth),
+                    ]))),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: Row(children: [
@@ -280,7 +335,13 @@ class _MedicineHomeState extends State<MedicineHome> {
                                 (row) => row.expiry.isNotEmpty,
                                 orElse: () => batchRows.first,
                               ).expiry;
-                              return ExpansionTile(
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 1),
+                                color: Colors.white,
+                                child: ExpansionTile(
+                                shape: const Border(bottom: BorderSide(color: Color(0xFFE5E9EC))),
+                                collapsedShape: const Border(bottom: BorderSide(color: Color(0xFFE5E9EC))),
+                                tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                 key: PageStorageKey(batchRows.first.key),
                                 leading: Checkbox(value: selected.contains(batchRows.first.key),
                                   onChanged: (value) => setState(() {
@@ -318,7 +379,7 @@ class _MedicineHomeState extends State<MedicineHome> {
                                     IconButton(onPressed: () => _delete(item), tooltip: 'Delete batch', icon: const Icon(Icons.delete_outline)),
                                   ]),
                                 )).toList(),
-                              );
+                              ));
                             },
                           ),
                   ),
@@ -327,6 +388,42 @@ class _MedicineHomeState extends State<MedicineHome> {
           ),
         ],
       ),
-    );
+    ));
+  }
+
+  Widget _navigationItem(int index, IconData icon, String label) {
+    final active = section == index;
+    return Padding(padding: const EdgeInsets.only(bottom: 5), child: Material(
+      color: active ? const Color(0xFF35484A) : Colors.transparent,
+      borderRadius: BorderRadius.circular(6),
+      child: InkWell(onTap: () => _openSection(index), borderRadius: BorderRadius.circular(6),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          child: Row(children: [
+            Icon(icon, size: 20, color: active ? const Color(0xFF83E0CB) : const Color(0xFFA9B9BF)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(label, style: TextStyle(fontSize: 14,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              color: active ? Colors.white : const Color(0xFFC8D2D6)))),
+            if (active) const Icon(Icons.chevron_right, size: 16, color: Color(0xFF83E0CB)),
+          ])),
+      ),
+    ));
+  }
+
+  Widget _stockSummary(String label, int count, IconData icon, Color color, double width) {
+    return SizedBox(width: width / (width >= 650 ? 4 : 2), child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: const BoxDecoration(color: Colors.white,
+        border: Border(left: BorderSide(color: Color(0xFFE5E9EC)),
+          bottom: BorderSide(color: Color(0xFFE5E9EC)))),
+      child: Row(children: [
+        Icon(icon, size: 20, color: color),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$count', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF687580))),
+        ])),
+      ]),
+    ));
   }
 }

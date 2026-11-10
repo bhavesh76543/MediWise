@@ -17,6 +17,12 @@ class BillLineEditor extends StatefulWidget {
 
 class _BillLineEditorState extends State<BillLineEditor> {
   final form = GlobalKey<FormState>();
+  final quantityFocus = FocusNode();
+  final rateFocus = FocusNode();
+  final mrpFocus = FocusNode();
+  final discountFocus = FocusNode();
+  final discountTypeFocus = FocusNode();
+  final addFocus = FocusNode();
   final name = TextEditingController();
   final batch = TextEditingController();
   final expiry = TextEditingController();
@@ -59,6 +65,10 @@ class _BillLineEditorState extends State<BillLineEditor> {
 
   @override
   void dispose() {
+    quantityFocus.dispose();
+    for (final node in [rateFocus, mrpFocus, discountFocus, discountTypeFocus, addFocus]) {
+      node.dispose();
+    }
     for (final controller in [name, batch, expiry, quantity, rate, mrp, discount]) {
       controller.dispose();
     }
@@ -73,6 +83,7 @@ class _BillLineEditorState extends State<BillLineEditor> {
     expiry.text = medicine.expiry;
     rate.text = widget.purchase ? medicine.rate : medicine.mrp;
     mrp.text = medicine.mrp;
+    if (!widget.purchase) quantityFocus.requestFocus();
   }
 
   String? _money(String? value) =>
@@ -92,6 +103,7 @@ class _BillLineEditorState extends State<BillLineEditor> {
       setState(() => selectionError = true);
       return;
     }
+    if (discount.text.trim().isEmpty) discount.text = '0.00';
     if (!form.currentState!.validate()) return;
     Navigator.pop(context, {
       'medicine_id': unlisted ? null : selected!.id,
@@ -102,15 +114,20 @@ class _BillLineEditorState extends State<BillLineEditor> {
       'rate': rate.text.trim(),
       'mrp': mrp.text.trim(),
       '_base_unit': unitMedicine?.baseUnit ?? 'unit',
-      if (!widget.purchase) ...{'discount_type': discountType, 'discount_value': discount.text.trim()},
+      if (!widget.purchase) ...{'discount_type': discountType, 'discount_value': discount.text.trim(),
+        'scheme_buy': widget.initialItem?['scheme_buy'] ?? 0, 'scheme_free': widget.initialItem?['scheme_free'] ?? 0},
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: const EdgeInsets.all(24),
+      titlePadding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
+      contentPadding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(28, 16, 28, 24),
       title: Text(widget.initialItem != null ? 'Edit item' : widget.purchase ? 'Purchase item' : 'Sale item'),
-      content: SizedBox(width: 540, child: SingleChildScrollView(child: Form(
+      content: SizedBox(width: 720, child: SingleChildScrollView(child: Form(
         key: form,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -132,40 +149,68 @@ class _BillLineEditorState extends State<BillLineEditor> {
             const SizedBox(height: 16),
             if (unlisted)
               TextFormField(controller: name,
+                autofocus: true,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(labelText: 'Medicine name'),
                 onChanged: (_) => setState(() => quantityFactor = 1),
                 validator: (value) => value == null || value.trim().isEmpty ? 'Required' : null)
             else ...[
               MedicineSuggestionField(
+                autofocus: true,
                 medicines: widget.medicines,
                 initialMedicine: selected,
                 onSelected: _select,
+                onSubmitted: () => quantityFocus.requestFocus(),
               ),
               if (selectionError) const Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text('Select a medicine', style: TextStyle(color: Colors.red)),
               ),
             ],
+            const SizedBox(height: 22),
             if (widget.purchase || unlisted) ...[
-              TextFormField(controller: batch, decoration: const InputDecoration(labelText: 'Batch number')),
+              TextFormField(controller: batch, textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Batch number')),
+              const SizedBox(height: 22),
               TextFormField(controller: expiry,
+                textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => quantityFocus.requestFocus(),
                 decoration: const InputDecoration(labelText: 'Expiry (YYYY-MM-DD)'), validator: _date),
+              const SizedBox(height: 22),
             ],
             StockQuantityInput(key: ValueKey('${unitMedicine?.id}:${unlisted ? name.text : ''}'), controller: quantity, medicine: unitMedicine,
+              focusNode: quantityFocus,
+              onUnitSelected: () => rateFocus.requestFocus(),
               label: widget.purchase ? 'Quantity received' : 'Quantity sold',
               onFactorChanged: (factor) => quantityFactor = factor),
+            const SizedBox(height: 22),
             TextFormField(controller: rate,
+              focusNode: rateFocus,
+              textInputAction: TextInputAction.next,
+              onFieldSubmitted: (_) => (widget.purchase || unlisted ? mrpFocus : discountFocus).requestFocus(),
               decoration: InputDecoration(labelText: '${widget.purchase ? 'Purchase rate' : 'Sale rate'} per ${unitMedicine?.baseUnit ?? 'unit'}'),
               validator: _money),
-            if (widget.purchase || unlisted)
+            if (widget.purchase || unlisted) ...[
+              const SizedBox(height: 22),
               TextFormField(controller: mrp,
+                focusNode: mrpFocus,
+                textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => (widget.purchase ? addFocus : discountFocus).requestFocus(),
                 decoration: InputDecoration(labelText: 'MRP per ${unitMedicine?.baseUnit ?? 'unit'}'), validator: _money),
+            ],
             if (!widget.purchase) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 22),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: TextFormField(controller: discount,
+                  focusNode: discountFocus,
+                  textInputAction: TextInputAction.next,
+                  onFieldSubmitted: (_) {
+                    if (discount.text.trim().isEmpty) discount.text = '0.00';
+                    discountTypeFocus.requestFocus();
+                  },
                   decoration: const InputDecoration(labelText: 'Item discount'), keyboardType: TextInputType.number,
                   validator: (text) {
+                    if (text == null || text.trim().isEmpty) return null;
                     final issue = _money(text);
                     if (issue != null) return issue;
                     try {
@@ -175,17 +220,22 @@ class _BillLineEditorState extends State<BillLineEditor> {
                   })),
                 const SizedBox(width: 12),
                 SizedBox(width: 140, child: DropdownButtonFormField<String>(isExpanded: true, initialValue: discountType,
+                  focusNode: discountTypeFocus,
                   decoration: const InputDecoration(labelText: 'Type'),
                   items: const [DropdownMenuItem(value: 'amount', child: Text('Rs amount')),
                     DropdownMenuItem(value: 'percent', child: Text('Percent %'))],
-                  onChanged: (value) => setState(() => discountType = value!))),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => discountType = value);
+                    addFocus.requestFocus();
+                  })),
               ]),
             ],
           ]),
       ))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _submit,
+        FilledButton(focusNode: addFocus, onPressed: _submit,
           child: Text(widget.initialItem == null ? 'Add to bill' : 'Update item')),
       ],
     );

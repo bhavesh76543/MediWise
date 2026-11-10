@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -150,11 +151,11 @@ class _BillingPageState extends State<BillingPage> {
       if (file == null || !mounted) return;
       final mapping = await showExcelMapping(context, file.path);
       if (mapping == null || !mounted) return;
-      final rows = await compute(readMappedExcelRows, {'path': file.path, 'mapping': mapping});
-      if (!mounted) return;
-      if (rows.isEmpty) throw Exception('No item rows found below the selected header');
       final saved = await Navigator.push<bool>(context, MaterialPageRoute(
-        builder: (_) => PurchaseImportReviewScreen(rows: rows, filename: file.name),
+        builder: (_) => PurchaseImportReviewScreen(filename: file.name,
+          loadRows: () => compute(readMappedExcelRows, {'path': file.path, 'mapping': mapping}),
+          supplier: Map<String, dynamic>.from(mapping['supplier'] as Map),
+          mapping: {for (final key in ['sheet', 'header_row', 'data_start_row', 'columns', 'headers']) key: mapping[key]}),
       ));
       if (saved == true && mounted) {
         await _load();
@@ -179,6 +180,9 @@ class _BillingPageState extends State<BillingPage> {
       if (!mounted) return;
       final resell = await showDialog<bool>(context: context, builder: (context) {
         final items = (detail['items'] as List<dynamic>).cast<Map<String, dynamic>>();
+        final supplierDetails = widget.purchase
+            ? Map<String, dynamic>.from(jsonDecode(detail['supplier_snapshot'] as String? ?? '{}') as Map)
+            : <String, dynamic>{};
         return AlertDialog(
           title: Text('${widget.purchase ? 'Purchase' : 'Sale'} ${detail['bill_no'] ?? ''}'),
           content: SizedBox(width: 700, child: SingleChildScrollView(child: Column(
@@ -186,11 +190,14 @@ class _BillingPageState extends State<BillingPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('${widget.purchase ? 'Supplier' : 'Customer'}: ${detail[widget.purchase ? 'supplier_name' : 'customer_name'] ?? '-'}'),
+              for (final field in ['phone', 'address', 'registration'])
+                if (supplierDetails[field]?.toString().isNotEmpty == true) Text(supplierDetails[field].toString()),
               const SizedBox(height: 12),
               ...items.map((item) => ListTile(
                 dense: true,
                 title: Text('${item['medicine_name']}  |  ${item['batch_no'] ?? '-'}'),
-                subtitle: Text('${item['quantity']} ${item['base_unit'] ?? 'unit'}  x  Rs ${item['rate']}${!widget.purchase ? ' | Discount Rs ${item['discount_amount'] ?? '0.00'}' : ''}'),
+                subtitle: Text('${item['quantity']} ${item['base_unit'] ?? 'unit'}  x  Rs ${item['rate']}${!widget.purchase ? ' | Discount Rs ${item['discount_amount'] ?? '0.00'}' : ''}'
+                  '${!widget.purchase && (item['scheme_buy'] as int? ?? 0) > 0 ? ' | Scheme ${item['scheme_buy']}+${item['scheme_free']} | Free ${item['free_quantity']}' : ''}'),
                 trailing: Text('Rs ${item['total']}'),
               )),
               const Divider(),
@@ -222,7 +229,12 @@ class _BillingPageState extends State<BillingPage> {
         padding: const EdgeInsets.fromLTRB(28, 28, 28, 18),
         child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 16, runSpacing: 12, children: [
-            Text(title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text('${bills.length} saved ${widget.purchase ? 'purchases' : 'sales'}',
+                style: const TextStyle(fontSize: 13, color: Color(0xFF687580))),
+            ]),
             Wrap(spacing: 8, runSpacing: 8, children: [
               if (!widget.purchase) ...[
                 OutlinedButton.icon(onPressed: openingSale ? null : _heldBills,
@@ -260,7 +272,12 @@ class _BillingPageState extends State<BillingPage> {
       if (loading) const LinearProgressIndicator(minHeight: 2),
       if (error != null) Padding(padding: const EdgeInsets.all(28), child: Text(error!)),
       if (!loading && error == null) Expanded(child: bills.isEmpty
-        ? Center(child: Text('No ${title.toLowerCase()} yet'))
+        ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(widget.purchase ? Icons.receipt_long_outlined : Icons.point_of_sale_outlined,
+              size: 40, color: const Color(0xFF8B9DA4)),
+            const SizedBox(height: 14),
+            Text('No ${title.toLowerCase()} yet', style: Theme.of(context).textTheme.titleMedium),
+          ]))
         : ListView.separated(
             padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
             itemCount: bills.length,
@@ -268,10 +285,19 @@ class _BillingPageState extends State<BillingPage> {
             itemBuilder: (context, index) {
               final bill = bills[index];
               return ListTile(
+                leading: Container(width: 38, height: 38,
+                  decoration: BoxDecoration(color: widget.purchase ? const Color(0xFFEEF1F8) : const Color(0xFFE7F3EE),
+                    borderRadius: BorderRadius.circular(6)),
+                  child: Icon(widget.purchase ? Icons.receipt_long_outlined : Icons.receipt_outlined,
+                    size: 19, color: widget.purchase ? const Color(0xFF526DA3) : const Color(0xFF087F72))),
                 title: Text(bill['bill_no']?.toString().isNotEmpty == true
                     ? bill['bill_no'].toString() : 'Bill ${bill['id'].toString().substring(0, 8)}'),
                 subtitle: Text('${bill[widget.purchase ? 'supplier_name' : 'customer_name'] ?? '-'}  |  ${bill[widget.purchase ? 'purchase_date' : 'sale_date']}'),
-                trailing: Text('Rs ${bill['total_amount']}'),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Rs ${bill['total_amount']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 20),
+                  const Icon(Icons.chevron_right, size: 18, color: Color(0xFF87959F)),
+                ]),
                 onTap: () => _showBill(bill),
               );
             },

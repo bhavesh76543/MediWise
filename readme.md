@@ -149,8 +149,7 @@ cd desktop_app\desktop_backend
 python -m venv venv
 venv\Scripts\activate
 python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
-```
+python -m uvicorn main:app --host 127.0.0.1 --port 8001```
 
 Check `http://127.0.0.1:8001/health`. Leave this CMD window running while using the desktop app.
 

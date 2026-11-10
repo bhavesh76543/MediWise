@@ -69,7 +69,12 @@ class _StockPageState extends State<StockPage> {
           child: Wrap(alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 12,
             children: [
-              const Text('Stock history', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600)),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Stock history', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Text('${transactions.length} recorded movements',
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF687580))),
+              ]),
               Wrap(spacing: 8, children: [
                 OutlinedButton.icon(onPressed: medicines.isEmpty ? null : _adjust,
                   icon: const Icon(Icons.tune), label: const Text('Adjust')),
@@ -93,12 +98,16 @@ class _StockPageState extends State<StockPage> {
         final row = rows[index];
         final change = row['quantity_change'] as int;
         return ListTile(
-          leading: Icon(change >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline,
-            color: change >= 0 ? const Color(0xFF087A51) : const Color(0xFFB34A3C)),
+          leading: Container(width: 36, height: 36,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(6),
+              color: change >= 0 ? const Color(0xFFE7F3EE) : const Color(0xFFFAECEB)),
+            child: Icon(change >= 0 ? Icons.south_west : Icons.north_east, size: 18,
+              color: change >= 0 ? const Color(0xFF087A51) : const Color(0xFFB34A3C))),
           title: Text('${row['medicine_name'] ?? 'Deleted medicine'}  |  ${row['type']}'),
           subtitle: Text('${row['created_at'].toString().replaceAll('T', ' ').substring(0, 16)}  |  ${row['notes'] ?? ''}'),
           trailing: Text('${change > 0 ? '+' : ''}$change ${row['base_unit'] ?? 'unit'}',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
+            style: TextStyle(fontWeight: FontWeight.w600,
+              color: change >= 0 ? const Color(0xFF087A51) : const Color(0xFFB34A3C))),
         );
       },
     );

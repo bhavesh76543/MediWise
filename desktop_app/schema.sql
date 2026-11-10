@@ -60,11 +60,31 @@ BEGIN
     WHERE id = NEW.id;
 END;
 
+CREATE TABLE IF NOT EXISTS suppliers (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE,
+    phone TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    registration TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_excel_mappings (
+    supplier_id TEXT PRIMARY KEY REFERENCES suppliers(id) ON DELETE CASCADE,
+    mapping_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS purchases (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     bill_no TEXT,
     supplier_name TEXT,
+    supplier_id TEXT REFERENCES suppliers(id) ON DELETE SET NULL,
+    supplier_snapshot TEXT NOT NULL DEFAULT '{}',
     purchase_date TEXT NOT NULL DEFAULT CURRENT_DATE,
     total_amount TEXT NOT NULL DEFAULT '0.00',
     notes TEXT,
@@ -124,6 +144,9 @@ CREATE TABLE IF NOT EXISTS sale_items (
     discount_type TEXT NOT NULL DEFAULT 'amount',
     discount_value TEXT NOT NULL DEFAULT '0.00',
     discount_amount TEXT NOT NULL DEFAULT '0.00',
+    scheme_buy INTEGER NOT NULL DEFAULT 0,
+    scheme_free INTEGER NOT NULL DEFAULT 0,
+    free_quantity INTEGER NOT NULL DEFAULT 0,
     total TEXT NOT NULL DEFAULT '0.00'
 );
 

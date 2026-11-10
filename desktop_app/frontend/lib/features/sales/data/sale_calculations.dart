@@ -30,7 +30,26 @@ int lineDiscount(Map<String, dynamic> item) => discountCents(lineGross(item),
     item['discount_type']?.toString() ?? 'amount', item['discount_value']);
 int lineNet(Map<String, dynamic> item) => lineGross(item) - lineDiscount(item);
 
+int freeQuantity(Map<String, dynamic> item) {
+  final buy = item['scheme_buy'] as int? ?? 0;
+  final free = item['scheme_free'] as int? ?? 0;
+  final paid = item['quantity'] as int;
+  if (buy < 0 || free < 0 || buy > 2147483647 || free > 2147483647 ||
+      (buy == 0) != (free == 0) || paid < 1 || paid > 2147483647) {
+    throw const FormatException('Enter valid buy and free quantities');
+  }
+  if (buy == 0) return 0;
+  final groups = paid ~/ buy;
+  if (groups > (2147483647 - paid) ~/ free) {
+    throw const FormatException('Paid plus free quantity exceeds stock limits');
+  }
+  return groups * free;
+}
+
+int stockQuantity(Map<String, dynamic> item) => (item['quantity'] as int) + freeQuantity(item);
+
 Map<String, int> calculateSale(List<Map<String, dynamic>> items, String kind, dynamic value) {
+  for (final item in items) { freeQuantity(item); }
   final gross = items.fold<int>(0, (sum, item) => sum + lineGross(item));
   if (gross > 999999999999) throw const FormatException('Bill amount exceeds the supported limit');
   final reductions = items.fold<int>(0, (sum, item) => sum + lineDiscount(item));

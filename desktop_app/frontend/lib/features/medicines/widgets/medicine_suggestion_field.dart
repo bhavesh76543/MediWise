@@ -4,7 +4,9 @@ import 'package:mediwise_pc/features/medicines/models/medicine.dart';
 
 class MedicineSuggestionField extends StatefulWidget {
   const MedicineSuggestionField({super.key, required this.medicines,
-    required this.onSelected, this.initialMedicine});
+    required this.onSelected, this.initialMedicine, this.autofocus = false, this.onSubmitted});
+  final VoidCallback? onSubmitted;
+  final bool autofocus;
   final List<Medicine> medicines;
   final ValueChanged<Medicine?> onSelected;
   final Medicine? initialMedicine;
@@ -51,11 +53,15 @@ class _MedicineSuggestionFieldState extends State<MedicineSuggestionField> {
     onSelected: widget.onSelected,
     fieldViewBuilder: (context, controller, focusNode, submit) => TextFormField(
       controller: controller,
+      autofocus: widget.autofocus,
       focusNode: focusNode,
       decoration: const InputDecoration(labelText: 'Search medicine and batch',
         prefixIcon: Icon(Icons.search)),
       onChanged: (_) => widget.onSelected(null),
-      onFieldSubmitted: (_) => submit(),
+      onFieldSubmitted: (_) {
+        submit();
+        if (focus.hasFocus) widget.onSubmitted?.call();
+      },
     ),
     optionsViewBuilder: (context, select, options) {
       final matches = options.toList();

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:mediwise_pc/features/medicines/models/medicine.dart';
 import 'package:mediwise_pc/features/billing/widgets/bill_line_editor.dart';
+import 'package:mediwise_pc/features/purchases/widgets/supplier_fields.dart';
 
 class BillEditor extends StatefulWidget {
   const BillEditor({super.key, required this.purchase, required this.medicines});
@@ -15,12 +16,15 @@ class BillEditor extends StatefulWidget {
 class _BillEditorState extends State<BillEditor> {
   final billNo = TextEditingController();
   final party = TextEditingController();
+  final supplier = SupplierDraft();
+  final form = GlobalKey<FormState>();
   final items = <Map<String, dynamic>>[];
 
   @override
   void dispose() {
     billNo.dispose();
     party.dispose();
+    supplier.dispose();
     super.dispose();
   }
 
@@ -34,10 +38,11 @@ class _BillEditorState extends State<BillEditor> {
 
   void _save() {
     if (items.isEmpty) return;
+    if (!form.currentState!.validate()) return;
     Navigator.pop(context, {
       'bill_no': billNo.text.trim().isEmpty ? null : billNo.text.trim(),
-      widget.purchase ? 'supplier_name' : 'customer_name':
-          party.text.trim().isEmpty ? null : party.text.trim(),
+      if (widget.purchase) 'supplier': supplier.payload,
+      if (!widget.purchase) 'customer_name': party.text.trim().isEmpty ? null : party.text.trim(),
       'items': items,
     });
   }
@@ -48,13 +53,14 @@ class _BillEditorState extends State<BillEditor> {
         sum + (item['quantity'] as int) * (double.tryParse(item['rate'].toString()) ?? 0));
     return AlertDialog(
       title: Text(widget.purchase ? 'New purchase bill' : 'New sale bill'),
-      content: SizedBox(width: 720, height: 500, child: Column(children: [
+      content: SizedBox(width: 720, height: 560, child: Form(key: form, child: Column(children: [
+        if (widget.purchase) SupplierFields(controller: supplier, requiredName: true),
         Row(children: [
           Expanded(child: TextField(controller: billNo,
             decoration: const InputDecoration(labelText: 'Bill number'))),
           const SizedBox(width: 16),
-          Expanded(child: TextField(controller: party, decoration: InputDecoration(
-            labelText: widget.purchase ? 'Supplier' : 'Customer'))),
+          if (!widget.purchase) Expanded(child: TextField(controller: party,
+            decoration: const InputDecoration(labelText: 'Customer'))),
         ]),
         const SizedBox(height: 20),
         Align(alignment: Alignment.centerLeft,
@@ -76,7 +82,7 @@ class _BillEditorState extends State<BillEditor> {
         Align(alignment: Alignment.centerRight,
           child: Text('Total  Rs ${total.toStringAsFixed(2)}',
             style: Theme.of(context).textTheme.titleMedium)),
-      ])),
+      ]))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(onPressed: items.isEmpty ? null : _save, child: const Text('Save bill')),

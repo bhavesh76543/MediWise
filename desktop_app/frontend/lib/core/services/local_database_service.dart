@@ -118,6 +118,24 @@ class LocalDatabase {
     return rows.isEmpty ? {} : Map<String, dynamic>.from(jsonDecode(rows.first['settings_json'] as String) as Map);
   }
 
+  Future<List<Map<String, dynamic>>> suppliers(String search) async {
+    final query = search.trim().toLowerCase();
+    if (query.isEmpty) return [];
+    final db = await _database;
+    final rows = await db.rawQuery('''SELECT * FROM suppliers WHERE user_id = ?
+      AND (instr(lower(name), ?) > 0 OR instr(phone, ?) > 0)
+      ORDER BY name COLLATE NOCASE LIMIT 25''', [await _owner(db), query, query]);
+    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+  }
+
+  Future<Map<String, dynamic>?> supplierMapping(String supplierId) async {
+    final db = await _database;
+    final rows = await db.rawQuery('''SELECT m.mapping_json FROM supplier_excel_mappings m
+      JOIN suppliers s ON s.id = m.supplier_id WHERE m.supplier_id = ? AND s.user_id = ?''',
+      [supplierId, await _owner(db)]);
+    return rows.isEmpty ? null : Map<String, dynamic>.from(jsonDecode(rows.first['mapping_json'] as String) as Map);
+  }
+
   Future<List<Map<String, dynamic>>> heldSales() async {
     final db = await _database;
     final rows = await db.rawQuery('SELECT * FROM sale_drafts WHERE user_id = ? ORDER BY updated_at DESC', [await _owner(db)]);

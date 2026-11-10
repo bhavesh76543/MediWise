@@ -76,7 +76,8 @@ class _CustomerBillsDialogState extends State<CustomerBillsDialog> {
           final item = billItems[index];
           return ListTile(
             title: Text('${item['medicine_name']}'),
-            subtitle: Text('Batch ${item['batch_no'] ?? '-'}  |  ${item['quantity']} ${item['base_unit'] ?? 'unit'}  |  Rate Rs ${item['rate']}'),
+            subtitle: Text('Batch ${item['batch_no'] ?? '-'}  |  ${item['quantity']} ${item['base_unit'] ?? 'unit'}  |  Rate Rs ${item['rate']}'
+              '${(item['scheme_buy'] as int? ?? 0) > 0 ? ' | Scheme ${item['scheme_buy']}+${item['scheme_free']} | Free ${item['free_quantity']}' : ''}'),
             trailing: Text('Rs ${item['total']}'),
           );
         },

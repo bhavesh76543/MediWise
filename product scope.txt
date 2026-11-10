@@ -42,7 +42,7 @@ Remaining desktop sales and billing - Single-user features
 - Full customer records (beyond saved names), customer-specific rates, and credit limits.
 - Direct printer support and additional invoice formats if needed later.
 - Linked sales returns/refunds, partial-return limits, and controlled bill cancellation with stock reversal and audit history.
-- Retail/wholesale pricing choices and schemes.
+- Retail/wholesale pricing choices and advanced schemes after market review. Simple per-line Buy X Get Y Free schemes are implemented on desktop.
 - Billing safeguards: expired-stock checks and recorded correction history. Desktop save retry protection is now implemented.
 These do not require another business to have a MediWise account. Cash/manual payment recording can work locally; online payment verification is a separate integration. GST/HSN/tax billing remains linked to point 6, and market-aligned unit pricing remains in the deferred medicine/stock work.
 
@@ -53,7 +53,7 @@ Desktop helps: Main receiving desk, bulk invoice review, supplier reconciliation
 Mobile helps: Capture invoices at delivery, review lines, and post simple online purchases.
 AI helps: Suggest supplier, bill number, and line items from an invoice. Unmatched or low-confidence lines require correction.
 Build in both: Define a purchase-draft contract; add item matching and editable desktop/mobile review; validate dates, quantities, and totals; post bill and stock atomically; then add orders/returns/claims.
-Current status: Desktop PARTIAL - multi-line purchase bills, new/existing batches, history, and stock increase exist. Mobile PARTIAL - manual purchase, image OCR/local parsing, and read-only confirmation exist. Supplier master, orders, returns, claims, and rate comparison are NOT BUILT.
+Current status: Desktop PARTIAL - multi-line purchase bills, new/existing batches, history, and stock increase exist. Supplier records (name, phone, address, registration/licence) are saved on purchase confirmation. Manual purchase and Excel mapping screens support typing search and selection of existing suppliers. Excel imports offer the supplier's latest saved mapping, verify ordered headers before reuse, and retain editable column/row review. Supplier details, mapping, bill, and stock are saved transactionally; old purchases retain their supplier snapshot. Legacy supplier names are linked into the local supplier list. A standalone supplier-management workspace, orders, returns, claims, and rate comparison remain NOT BUILT. Mobile PARTIAL - manual purchase, image OCR/local parsing, and read-only confirmation exist; the new desktop supplier/mapping workflow has not been ported.
 
 4. Wholesale operations
 Scope: Party rates, schemes, credit limits, orders, picking, packing, dispatch, delivery challans, collections, multiple godowns, and transfers.
@@ -62,7 +62,20 @@ Desktop helps: Main order, dispatch, warehouse, and credit workspace.
 Mobile helps: Field ordering, delivery confirmation, collections, and online stock/rate lookup.
 AI helps: Optional order reading and shortage suggestions, reviewed by staff.
 Build in both: Add party, order, location, dispatch, and payment records; connect them to stock; build desktop operations UI and focused mobile field screens. Shared selling requires conflict-safe sync first.
-Current status: Desktop PARTIAL only for simple stock exchange and sales. Mobile backend has stock-exchange logic, not a complete wholesale UI. Party pricing, order lifecycle, dispatch, godowns, and credit limits are NOT BUILT.
+Current status: Desktop PARTIAL - basic purchases/sales and batch stock are present. Per-medicine Buy X Get Y Free schemes can be applied, edited, or removed from a sale-cart row. Scheme terms survive item edits, held bills, and reselling, and are saved on bill lines/PDFs. Quantity represents paid base units; free units are calculated for complete qualifying groups, charged at zero, and included in stock validation/deduction. Existing item/bill discounts apply to paid quantities only. The scheme is entered for that line, not automatically assigned from a customer/scheme master. The mobile scheme workflow is unchanged.
+
+Other wholesale operations - Will Be Implemented Later, Based on Market Requirements
+- Customer-specific prices and retail/wholesale rate lists.
+- Customer credit limits, outstanding amounts, and overdue warnings.
+- Order entry/status tracking and conversion into bills.
+- Stock reservation against pending orders.
+- Picking/packing lists and warehouse preparation workflows.
+- Dispatch records, delivery challans, and delivery tracking.
+- Collections and payment allocation to wholesale bills.
+- Multiple godowns and internal transfers.
+- Wholesale returns and linked credit adjustments.
+- Advanced schemes, scheme masters/validity, cross-product offers, and pharmacy pack-wise scheme rules after market review. Current simple schemes use the existing base-unit model.
+- MediWise-to-MediWise ordering and automatic supplier communication remain separate future integrations.
 
 5. Accounts and payments
 Scope: Customer/supplier ledgers, receipts, payments, expenses, bill-wise dues, reconciliation, cash flow, P&L, trial balance, and balance sheet.
@@ -98,8 +111,8 @@ Desktop helps: Bulk files, offline operation, sync queue/conflict review, and in
 Mobile helps: Always-online cloud work, communication, and sync status.
 AI helps: Optional mapping of unfamiliar file columns; never silently overwrite records or decide stock conflicts.
 Build in both: Deliver CSV/Excel contracts first. Then define stable IDs, operation IDs, atomic server stock posting, idempotency, conflict rules, and a resumable outbox. Test two-device sales before sharing stock. Add other integrations afterward.
-Excel purchase import: Desktop reads XLS/XLSX locally, previews the first rows, and lets the user map medicine name, batch, expiry, quantity, purchase rate, and MRP columns. All mapped rows then appear in an editable review screen with row removal, date/quantity/price checks, supplier, bill number, and purchase date. Only after confirmation does Flutter send the reviewed items to the existing purchase endpoint, which saves the bill/items, updates SQLite stock, and records stock transactions together. Later: remember mappings per supplier. The raw file receipt endpoint remains available but is no longer used by this review workflow.
-Current status: Desktop PARTIAL - SQLite has a sync_outbox table and an Excel purchase review/posting workflow, but no working sync transport. Mobile uses Supabase. Saved supplier mappings, CSV/Excel export, shared sync, cloud backup, and external integrations are NOT BUILT.
+Excel purchase import: Desktop reads XLS/XLSX locally, previews rows, and lets the user map medicine name, batch, expiry, quantity, purchase rate, and MRP columns. Supplier details appear above the mapping controls with a typing dropdown for existing suppliers. The supplier's last mapping can be reused only after an ordered-header check; changed/missing/ambiguous headers require manual review. Mapped rows then appear in an editable review screen with row removal, date/quantity/price checks, supplier details, bill number, and purchase date. Only after confirmation does Flutter send reviewed items, supplier details, and mapping to the purchase endpoint, which saves them with stock and transaction history atomically. The raw file receipt endpoint remains available but is no longer used by this review workflow.
+Current status: Desktop PARTIAL - SQLite has an outbox table, Excel purchase review/posting, and saved supplier mappings, but no working sync transport. Mobile uses Supabase. CSV/Excel export, shared sync, cloud backup, external integrations, and mobile supplier-mapping support remain NOT BUILT.
 
 9. AI-assisted capture and help
 Scope: Strip extraction, supplier invoice extraction, human review, confidence handling, and a future pharmacy help/chat interface.
@@ -176,3 +189,91 @@ The desktop's local inventory, billing, accounting, reports, file imports/export
 Outside this single-user pre-testing scope
 - MediWise-to-MediWise supplier ordering and automatic supplier acceptance/dispatch updates.
 - Shared-stock synchronization and conflict resolution across independently writing devices/databases.
+
+MediWise Desktop ERP - Features to Implement
+Scope update: 24 October 2026
+
+1. Accounting & Ledger Management
+- Customer and supplier account management.
+- Customer/supplier ledgers with debit, credit and running balances.
+- Cash, credit, partial and split payments (Cash/UPI/Bank).
+- Automatic oldest-bill payment settlement with manual override.
+- Bill-wise outstanding balances and payment history.
+- Advance payments, opening balances and payment receipts.
+- Expense management with categories.
+- Basic profit & loss, sales margins and outstanding reports.
+- Customer/supplier ledger PDF and Excel exports.
+
+2. Excel/CSV Import System
+- Import medicines, batch-wise stock, customers, suppliers and opening balances.
+- Import purchase invoices and supported historical sales data.
+- Support XLS, XLSX and CSV formats.
+- Universal column mapping with editable preview.
+- Save reusable mappings for different ERP formats.
+- Detect duplicates, missing fields and invalid data.
+- Match imported medicines/customers with existing records.
+- Review and correct data before final import.
+- Maintain import history and prevent duplicate imports.
+- Support file-based migration from Marg and other ERP software.
+
+3. Excel/CSV Export System
+- Export medicine master and batch-wise stock.
+- Export sales, purchases and transaction history.
+- Export customer/supplier accounts and ledgers.
+- Export outstanding balances, expenses and profit reports.
+- Support XLSX, CSV and PDF where applicable.
+- Date-wise, customer-wise and supplier-wise filtering.
+
+4. Backend & Database Requirements
+- Local FastAPI backend with SQLite database.
+- All financial and stock-changing operations through FastAPI.
+- Atomic transactions for billing, stock and payments.
+- Decimal-safe financial calculations.
+- Duplicate transaction prevention.
+- Audit history and controlled transaction reversals.
+- Local database backup and restore.
+- Fully offline core ERP functionality.
+
+5. Development Priority
+1. Customer/supplier accounts and ledgers.
+2. Payment management and outstanding tracking.
+3. Expenses and basic profit/loss reports.
+4. Universal Excel/CSV import and ERP migration.
+5. Excel/CSV/PDF exports.
+6. Backup, restore and final MVP testing.
+
+Current Scope
+Single-desktop offline ERP for medicine wholesalers and distributors.
+Multi-desktop connectivity, mobile synchronization, direct third-party ERP
+integrations and advanced accounting will be developed later. This narrows the
+immediate MVP priority; earlier scope entries remain long-term references.
+
+Current Implementation Approach - Frontend First
+- Start with desktop Flutter customer/supplier accounts and ledger screens.
+- Next build payment/outstanding screens, expenses, and basic reporting views.
+- Then build the planned import/export and backup/restore interfaces in priority order.
+- Defer new backend endpoints, SQLite schema changes, and financial posting logic.
+- New unconnected screens must distinguish temporary/sample UI state from actual
+  saved accounting data. They must not claim to post payments, settle bills, or
+  change real balances before backend integration is implemented.
+- Preserve existing working medicine, sale, purchase, import, and stock pipelines.
+- Backend/database requirements above remain requirements for the later integration
+  stage, not a claim that the accounting backend is already built.
+- Mobile app changes are outside this desktop-only implementation step.
+
+Accounting Frontend Stage 1 - Implemented 24 October 2026
+- Accounts navigation entry in desktop sidebar and narrow-window bottom navigation.
+- Customer/supplier account lists with typing search, type filters, balance-side
+  filters, and an include-inactive toggle.
+- Add/edit preview accounts with contact details, registration/licence text,
+  opening balance, debit/credit side, opening date, and active status.
+- Account detail and ledger tabs, entry inspection, date-range filtering,
+  carry-forward opening balances, period debit/credit totals, running balances,
+  and closing balances.
+- Clearly identified sample/session data; preview changes survive screen switches
+  but do not survive app restart. A reset action restores the sample accounts.
+- No existing supplier/customer records are automatically imported into this
+  preview. No real bills, payments, stock, or balances are changed.
+- Backend, SQLite schema, mobile, and existing ERP write pipelines remain unchanged.
+- Still pending: payment/outstanding UI, receipts/advances/allocation UI, expenses,
+  accounting reports/exports, and all real accounting persistence/posting.

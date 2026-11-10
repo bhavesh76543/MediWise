@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:mediwise_pc/features/purchases/data/excel_preview_reader.dart';
+import 'package:mediwise_pc/features/purchases/data/supplier_mapping.dart';
+import 'package:mediwise_pc/features/purchases/widgets/supplier_fields.dart';
+import 'package:mediwise_pc/core/services/local_database_service.dart';
 
 const _fields = <String, String>{
   'medicine_name': 'Medicine name',
@@ -39,24 +42,73 @@ Future<Map<String, dynamic>?> showExcelMapping(
   }
   return showDialog<Map<String, dynamic>>(
     context: context,
-    builder: (_) => _ExcelMappingDialog(sheets: sheets),
+    builder: (_) => ExcelMappingDialog(sheets: sheets),
   );
 }
 
-class _ExcelMappingDialog extends StatefulWidget {
-  const _ExcelMappingDialog({required this.sheets});
+class ExcelMappingDialog extends StatefulWidget {
+  const ExcelMappingDialog({super.key, required this.sheets});
   final Map<String, List<List<String>>> sheets;
 
   @override
-  State<_ExcelMappingDialog> createState() => _ExcelMappingDialogState();
+  State<ExcelMappingDialog> createState() => _ExcelMappingDialogState();
 }
 
-class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
+class _ExcelMappingDialogState extends State<ExcelMappingDialog> {
+  final form = GlobalKey<FormState>();
+  final supplier = SupplierDraft();
+  Map<String, dynamic>? previousMapping;
+  bool loadingMapping = false;
+  int supplierRequest = 0;
+  int mappingRevision = 0;
+  String? mappingNotice;
   late String sheet = widget.sheets.entries.firstWhere(
       (entry) => entry.value.isNotEmpty).key;
   int headerRow = 0;
   final columns = <String, int?>{};
   String? error;
+
+  @override
+  void dispose() { supplier.dispose(); super.dispose(); }
+
+  Future<void> _supplierSelected(Map<String, dynamic>? selected) async {
+    final request = ++supplierRequest;
+    setState(() { previousMapping = null; loadingMapping = selected != null; mappingNotice = null;
+      columns.clear(); mappingRevision++; error = null; });
+    if (selected == null) return;
+    try {
+      final mapping = await LocalDatabase.instance.supplierMapping(selected['id'] as String);
+      if (mounted && request == supplierRequest) {
+        setState(() {
+          previousMapping = mapping;
+          mappingNotice = mapping == null ? 'No saved mapping for this supplier' : 'Previous mapping available';
+        });
+      }
+    } catch (exception) {
+      if (mounted && request == supplierRequest) setState(() => error = '$exception');
+    } finally {
+      if (mounted && request == supplierRequest) setState(() => loadingMapping = false);
+    }
+  }
+
+  void _usePreviousMapping() {
+    try {
+      final mapping = reuseSupplierMapping(previousMapping!, widget.sheets, sheet);
+      setState(() {
+        sheet = mapping['sheet'] as String;
+        headerRow = mapping['header_row'] as int;
+        columns.clear();
+        for (final entry in (mapping['columns'] as Map).entries) {
+          columns[entry.key as String] = entry.value as int;
+        }
+        mappingRevision++;
+        error = null;
+        mappingNotice = 'Previous mapping loaded';
+      });
+    } on FormatException catch (exception) {
+      setState(() { columns.clear(); mappingRevision++; mappingNotice = 'Manual mapping required'; error = exception.message; });
+    }
+  }
 
   List<List<String>> get rows => widget.sheets[sheet]!;
   int get columnCount => rows.fold<int>(
@@ -70,6 +122,10 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
   }
 
   void _send() {
+    if (!form.currentState!.validate()) {
+      setState(() => error = 'Enter the supplier name above');
+      return;
+    }
     if (_requiredFields.any((field) => columns[field] == null)) {
       setState(() => error = 'Map medicine name, quantity, purchase rate and MRP');
       return;
@@ -84,21 +140,36 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
       'header_row': headerRow < 0 ? null : headerRow,
       'data_start_row': headerRow + 1,
       'columns': {for (final field in _fields.keys) if (columns[field] != null) field: columns[field]},
+      'headers': headerRow < 0 ? <String>[] : List.generate(columnCount,
+          (index) => index < rows[headerRow].length ? rows[headerRow][index] : ''),
+      'supplier': supplier.payload,
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final visible = rows.length < 10 ? rows.length : 10;
+    final previewStart = headerRow > 0 ? headerRow - 1 : 0;
+    final previewEnd = rows.length < previewStart + 10 ? rows.length : previewStart + 10;
     return AlertDialog(
       title: const Text('Map purchase columns'),
-      content: SizedBox(width: 980, height: 590, child: Column(
+      content: SizedBox(width: 980, height: MediaQuery.sizeOf(context).height * .7,
+        child: Form(key: form, child: SingleChildScrollView(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SupplierFields(controller: supplier, requiredName: true, onSelected: _supplierSelected),
+          if (loadingMapping) const LinearProgressIndicator(),
+          if (mappingNotice != null || previousMapping != null) Wrap(spacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (mappingNotice != null) Text(mappingNotice!),
+              if (previousMapping != null) OutlinedButton.icon(onPressed: _usePreviousMapping,
+                icon: const Icon(Icons.restore), label: const Text('Use previous mapping')),
+            ]),
+          const SizedBox(height: 16),
           Row(children: [
             Expanded(child: DropdownButtonFormField<String>(
               key: ValueKey(sheet),
               initialValue: sheet,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Sheet'),
               items: widget.sheets.entries.where((entry) => entry.value.isNotEmpty)
                   .map((entry) => DropdownMenuItem(
@@ -108,6 +179,8 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
                 sheet = value!;
                 headerRow = 0;
                 columns.clear();
+                mappingRevision++;
+                mappingNotice = null;
                 error = null;
               }),
             )),
@@ -115,21 +188,24 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
             SizedBox(width: 190, child: DropdownButtonFormField<int>(
               key: ValueKey('$sheet:$headerRow'),
               initialValue: headerRow,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Column names on'),
               items: [
                 const DropdownMenuItem(value: -1, child: Text('No header row')),
-                for (var index = 0; index < rows.length && index < 10; index++)
+                for (var index = 0; index < rows.length && index < 20; index++)
                   DropdownMenuItem(value: index, child: Text('Row ${index + 1}')),
               ],
               onChanged: (value) => setState(() {
                 headerRow = value!;
                 columns.clear();
+                mappingRevision++;
+                mappingNotice = null;
                 error = null;
               }),
             )),
           ]),
           const SizedBox(height: 16),
-          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal,
+          SizedBox(height: 220, child: SingleChildScrollView(scrollDirection: Axis.horizontal,
             child: SingleChildScrollView(child: DataTable(
               columnSpacing: 24,
               columns: [
@@ -137,7 +213,7 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
                 for (var index = 0; index < columnCount; index++)
                   DataColumn(label: Text(_columnLetter(index))),
               ],
-              rows: [for (var row = 0; row < visible; row++) DataRow(cells: [
+              rows: [for (var row = previewStart; row < previewEnd; row++) DataRow(cells: [
                 DataCell(Text('${row + 1}')),
                 for (var col = 0; col < columnCount; col++)
                   DataCell(ConstrainedBox(
@@ -152,7 +228,7 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
           Wrap(spacing: 12, runSpacing: 12, children: [
             for (final field in _fields.entries)
               SizedBox(width: 300, child: DropdownButtonFormField<int>(
-                key: ValueKey('$sheet:$headerRow:${field.key}'),
+                key: ValueKey('$sheet:$headerRow:${field.key}:$mappingRevision'),
                 initialValue: columns[field.key],
                 isExpanded: true,
                 decoration: InputDecoration(labelText:
@@ -169,15 +245,13 @@ class _ExcelMappingDialogState extends State<_ExcelMappingDialog> {
                 }),
               )),
           ]),
-          if (error != null) Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
         ],
-      )),
+      )))),
       actions: [
+        if (error != null) SizedBox(width: 500, child: Text(error!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error))),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: columnCount == 0 ? null : _send,
+        FilledButton(onPressed: columnCount == 0 || loadingMapping ? null : _send,
           child: const Text('Review rows')),
       ],
     );

@@ -12,7 +12,7 @@ from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,6 +40,8 @@ def initialize() -> None:
             if "base_unit" not in columns:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN base_unit TEXT NOT NULL DEFAULT 'unit'")
         additions = {
+            "purchases": {"supplier_id": "TEXT REFERENCES suppliers(id) ON DELETE SET NULL",
+                          "supplier_snapshot": "TEXT NOT NULL DEFAULT '{}'"},
             "sales": {"gross_amount": "TEXT NOT NULL DEFAULT '0.00'",
                       "item_discount_amount": "TEXT NOT NULL DEFAULT '0.00'",
                       "discount_type": "TEXT NOT NULL DEFAULT 'amount'",
@@ -49,7 +51,10 @@ def initialize() -> None:
                       "request_id": "TEXT", "request_payload": "TEXT", "source_draft_id": "TEXT"},
             "sale_items": {"discount_type": "TEXT NOT NULL DEFAULT 'amount'",
                            "discount_value": "TEXT NOT NULL DEFAULT '0.00'",
-                           "discount_amount": "TEXT NOT NULL DEFAULT '0.00'"},
+                           "discount_amount": "TEXT NOT NULL DEFAULT '0.00'",
+                           "scheme_buy": "INTEGER NOT NULL DEFAULT 0",
+                           "scheme_free": "INTEGER NOT NULL DEFAULT 0",
+                           "free_quantity": "INTEGER NOT NULL DEFAULT 0"},
         }
         for table, definitions in additions.items():
             columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
@@ -58,6 +63,20 @@ def initialize() -> None:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
                     if column == "gross_amount":
                         connection.execute("UPDATE sales SET gross_amount = total_amount")
+        legacy_suppliers = connection.execute(
+            """SELECT user_id, trim(supplier_name) AS name FROM purchases
+               WHERE supplier_id IS NULL AND trim(COALESCE(supplier_name, '')) != ''
+               GROUP BY user_id, trim(supplier_name) COLLATE NOCASE""").fetchall()
+        for legacy in legacy_suppliers:
+            supplier = connection.execute('SELECT id FROM suppliers WHERE user_id = ? AND name = ? COLLATE NOCASE',
+                                          (legacy['user_id'], legacy['name'])).fetchone()
+            supplier_id = supplier['id'] if supplier else str(uuid4())
+            if not supplier:
+                connection.execute('INSERT INTO suppliers (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+                                   (supplier_id, legacy['user_id'], legacy['name'], utc_now(), utc_now()))
+            connection.execute('''UPDATE purchases SET supplier_id = ? WHERE supplier_id IS NULL
+                                  AND user_id = ? AND trim(supplier_name) = ? COLLATE NOCASE''',
+                               (supplier_id, legacy['user_id'], legacy['name']))
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sale_request ON sales(user_id, request_id) WHERE request_id IS NOT NULL")
         connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sale_draft ON sales(user_id, source_draft_id) WHERE source_draft_id IS NOT NULL")
         connection.execute(
@@ -199,12 +218,83 @@ class PurchaseLine(BaseModel):
         return money_amount(value)
 
 
+class SupplierInput(BaseModel):
+    id: UUID | None = None
+    name: str = Field(min_length=1, max_length=200)
+    phone: str = Field(default='', max_length=50)
+    address: str = Field(default='', max_length=500)
+    registration: str = Field(default='', max_length=150)
+
+    @field_validator('name', 'phone', 'address', 'registration')
+    @classmethod
+    def trim_details(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode='after')
+    def nonblank_name(self):
+        if not self.name:
+            raise ValueError('Supplier name is required')
+        return self
+
+
+class ExcelMappingInput(BaseModel):
+    sheet: str = Field(min_length=1, max_length=100)
+    header_row: int | None = Field(default=None, ge=0, le=19)
+    data_start_row: int = Field(ge=0, le=20)
+    columns: dict[str, int]
+    headers: list[str] = Field(default_factory=list, max_length=16384)
+
+    @model_validator(mode='after')
+    def validate_mapping(self):
+        required = {'medicine_name', 'quantity', 'rate', 'mrp'}
+        allowed = required | {'batch_no', 'expiry_date'}
+        indices = list(self.columns.values())
+        if (not required <= self.columns.keys() or not self.columns.keys() <= allowed
+                or len(set(indices)) != len(indices) or any(index < 0 or index >= 16384 for index in indices)
+                or self.data_start_row != (self.header_row + 1 if self.header_row is not None else 0)
+                or any(len(header) > 1000 for header in self.headers)
+                or (self.header_row is not None and any(index >= len(self.headers) for index in indices))):
+            raise ValueError('Invalid supplier Excel mapping')
+        return self
+
+
 class PurchaseInput(BaseModel):
     bill_no: str | None = None
     supplier_name: str | None = None
     purchase_date: date | None = None
     notes: str | None = None
     items: list[PurchaseLine] = Field(min_length=1)
+    supplier: SupplierInput | None = None
+    excel_mapping: ExcelMappingInput | None = None
+
+
+def save_purchase_supplier(connection: sqlite3.Connection, user_id: str, data: SupplierInput) -> dict:
+    if data.id:
+        previous = connection.execute('SELECT * FROM suppliers WHERE id = ? AND user_id = ?',
+                                      (str(data.id), user_id)).fetchone()
+        if previous is None:
+            raise HTTPException(404, 'Supplier not found')
+        if previous['name'].lower() != data.name.lower():
+            raise HTTPException(400, 'Select the matching supplier or enter a new supplier')
+    else:
+        previous = connection.execute('SELECT * FROM suppliers WHERE user_id = ? AND name = ? COLLATE NOCASE',
+                                      (user_id, data.name)).fetchone()
+    details = data.model_dump(exclude={'id'})
+    if previous and not data.id:
+        # A typed existing name should not erase saved contact details by omission.
+        for field in ('phone', 'address', 'registration'):
+            if not details[field]:
+                details[field] = previous[field]
+    supplier_id = previous['id'] if previous else str(uuid4())
+    stamp = utc_now()
+    connection.execute(
+        '''INSERT INTO suppliers (id, user_id, name, phone, address, registration, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET name=excluded.name, phone=excluded.phone,
+             address=excluded.address, registration=excluded.registration, updated_at=excluded.updated_at''',
+        (supplier_id, user_id, details['name'], details['phone'], details['address'], details['registration'],
+         previous['created_at'] if previous else stamp, stamp))
+    return dict(connection.execute('SELECT * FROM suppliers WHERE id = ?', (supplier_id,)).fetchone())
 
 
 class SaleLine(BaseModel):
@@ -218,6 +308,20 @@ class SaleLine(BaseModel):
     discount_type: Literal['amount', 'percent'] = 'amount'
     discount_value: Decimal = Decimal('0.00')
     requires_review: bool = False
+    scheme_buy: int = Field(default=0, ge=0, le=2147483647)
+    scheme_free: int = Field(default=0, ge=0, le=2147483647)
+
+    @model_validator(mode='after')
+    def validate_scheme(self):
+        if (self.scheme_buy == 0) != (self.scheme_free == 0):
+            raise ValueError('Enter both buy and free quantities, or remove the scheme')
+        if self.quantity + self.free_quantity > 2147483647:
+            raise ValueError('Paid plus free quantity exceeds stock limits')
+        return self
+
+    @property
+    def free_quantity(self) -> int:
+        return self.quantity // self.scheme_buy * self.scheme_free if self.scheme_buy else 0
 
     @field_validator("rate", "mrp", "discount_value")
     @classmethod
@@ -682,13 +786,21 @@ def create_purchase(data: PurchaseInput):
     with closing(connect()) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         user_id = owner_id(connection)
+        supplier_input = data.supplier
+        if supplier_input is None and data.supplier_name and data.supplier_name.strip():
+            supplier_input = SupplierInput(name=data.supplier_name)
+        if data.excel_mapping is not None and supplier_input is None:
+            raise HTTPException(400, 'Choose or enter a supplier before saving an Excel mapping')
+        supplier = save_purchase_supplier(connection, user_id, supplier_input) if supplier_input else None
         total = money_amount(sum((item.quantity * item.rate for item in data.items), Decimal("0")))
         connection.execute(
             """INSERT INTO purchases
-               (id, user_id, bill_no, supplier_name, purchase_date, total_amount, notes, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (purchase_id, user_id, data.bill_no, data.supplier_name, date_text,
-             money_text(total), data.notes, stamp),
+               (id, user_id, bill_no, supplier_name, purchase_date, total_amount, notes, created_at,
+                supplier_id, supplier_snapshot)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (purchase_id, user_id, data.bill_no, supplier['name'] if supplier else data.supplier_name, date_text,
+             money_text(total), data.notes, stamp, supplier['id'] if supplier else None,
+             json.dumps(supplier) if supplier else '{}'),
         )
         rows, medicines, movements = [], [], []
         for item in data.items:
@@ -762,12 +874,19 @@ def create_purchase(data: PurchaseInput):
                 connection, user_id, medicine_id, "purchase", item.quantity,
                 purchase_id, "purchase", f"Purchase bill {data.bill_no or purchase_id}",
             ))
+        if data.excel_mapping is not None:
+            connection.execute(
+                '''INSERT INTO supplier_excel_mappings (supplier_id, mapping_json, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(supplier_id) DO UPDATE SET mapping_json=excluded.mapping_json, updated_at=excluded.updated_at''',
+                (supplier['id'], data.excel_mapping.model_dump_json(), stamp))
         header = dict(connection.execute(
             "SELECT * FROM purchases WHERE id = ?", (purchase_id,)
         ).fetchone())
         queue_change(connection, "create", purchase_id, {
             "purchase": header, "items": rows, "medicines": medicines,
             "stock_transactions": movements,
+            "supplier": supplier,
+            "supplier_excel_mapping": data.excel_mapping.model_dump(mode='json') if data.excel_mapping else None,
         })
     return {**header, "items": rows}
 
@@ -825,10 +944,12 @@ def create_sale(data: SaleInput):
                     current["medicine_name"], current["batch_no"],
                     current["expiry_date"], current["mrp"],
                 )
-                medicines.append(set_quantity(connection, current, -item.quantity))
+                stock_quantity = item.quantity + item.free_quantity
+                medicines.append(set_quantity(connection, current, -stock_quantity))
                 movements.append(stock_movement(
-                    connection, user_id, medicine_id, "sale", -item.quantity,
-                    sale_id, "sale", f"Sale bill {number}",
+                    connection, user_id, medicine_id, "sale", -stock_quantity,
+                    sale_id, "sale", f"Sale bill {number}" + (
+                        f" (Paid {item.quantity}, free {item.free_quantity})" if item.free_quantity else ''),
                 ))
             line = {
                 "id": str(uuid4()), "sale_id": sale_id, "medicine_id": medicine_id,
@@ -838,14 +959,17 @@ def create_sale(data: SaleInput):
                 "mrp": mrp, "total": money_text(item.quantity * item.rate - totals['line_discounts'][index]),
                 "discount_type": item.discount_type, "discount_value": money_text(item.discount_value),
                 "discount_amount": money_text(totals['line_discounts'][index]),
+                "scheme_buy": item.scheme_buy, "scheme_free": item.scheme_free,
+                "free_quantity": item.free_quantity,
             }
             connection.execute(
                 """INSERT INTO sale_items
                    (id, sale_id, medicine_id, medicine_name, batch_no,
-                    expiry_date, quantity, rate, mrp, total, base_unit, discount_type, discount_value, discount_amount)
+                    expiry_date, quantity, rate, mrp, total, base_unit, discount_type, discount_value, discount_amount,
+                    scheme_buy, scheme_free, free_quantity)
                    VALUES (:id, :sale_id, :medicine_id, :medicine_name,
                            :batch_no, :expiry_date, :quantity, :rate, :mrp, :total, :base_unit,
-                           :discount_type, :discount_value, :discount_amount)""",
+                           :discount_type, :discount_value, :discount_amount, :scheme_buy, :scheme_free, :free_quantity)""",
                 line,
             )
             rows.append(line)
